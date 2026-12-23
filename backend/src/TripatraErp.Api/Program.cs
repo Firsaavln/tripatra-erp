@@ -11,6 +11,8 @@ using TripatraErp.Api.Modules.Billing.Services;
 using TripatraErp.Api.Shared.Data;
 using TripatraErp.Api.Shared.Middleware;
 using TripatraErp.Api.Shared.Services;
+using TripatraErp.Api.Modules.Reporting.Services;
+
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -27,6 +29,7 @@ builder.Services.AddSingleton<TerbilangService>();
 builder.Services.AddSingleton<JwtTokenService>();
 builder.Services.AddScoped<DocumentNumberService>();
 builder.Services.AddScoped<InvoiceCalculationService>();
+builder.Services.AddScoped<DashboardService>();
 
 // 3. CORS ketat (wajib explicit origin saat AllowCredentials aktif)
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()

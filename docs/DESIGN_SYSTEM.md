@@ -1,17 +1,20 @@
-# Design System: Tripatra ERP (Enterprise Standard)
+# Design System: Tripatra ERP (Clean Enterprise & Multi-Device)
 
-## Palette
-- Canvas: #F6F8FA | Surface Card: #FFFFFF | Hairline Border: #E2E8F0
-- Sidebar: #090E1A | Sidebar Border: #1E293B | Brand Accent: #F59E0B (Energy Amber)
-- Primary CTA: #0F172A (Slate 900) | Hover: #1E293B
-- Semantic: Emerald (#10B981 Lunas/Aktif), Sky (#0EA5E9 Tunai/DO Putih), Rose (#F43F5E Tempo/Overdue/DO Merah), Amber (#F59E0B Pending/Cicilan)
+## Theme: Clean Light Enterprise
+- Canvas: #F8FAFC | Surface Card & Sidebar: #FFFFFF | Hairline Border: #E2E8F0
+- Text Primary: #0F172A | Text Secondary: #475569 | Text Muted: #64748B
+- Brand Primary: #0F172A (CTA) | Active Nav Accent: #1D4ED8 on #EFF6FF
+- Semantic: Emerald (#059669 Lunas/Aktif), Sky (#0284C7 Tunai/DO Putih), Rose (#E11D48 Tempo/Overdue/DO Merah), Amber (#D97706 Pending/Harga BBM)
 
 ## Typography
-- UI Sans: Inter | Code/Numbers: JetBrains Mono + font-variant-numeric: tabular-nums
-- Semua kolom angka (Liter, Harga, DPP, PPN, Total) wajib rata kanan (text-right).
+- UI Sans: Inter | Numbers/Document Codes: JetBrains Mono + tabular-nums
+- Semua nominal Rupiah, Liter, dan persentase wajib menggunakan class `.erp-num`.
 
-## Layout Rules
-- Max workspace width: 1440px, padding 24px (p-6), vertical section gap 20px (space-y-5).
-- 12-column symmetric grid: KPI (4x3), Main Analytics (8+4), Secondary Comparisons (6+6).
-- Semua kartu dalam 1 baris wajib h-full agar batas bawah sejajar sempurna.
-- Anatomi halaman seragam: Page Header -> KPI Strip -> Unified Filter + Table Card -> Drawer/Form + A4 Print Preview.
+## Multi-Device Breakpoints
+- Mobile (<640px): 1-col stack, Drawer nav, mobile card-list for tables.
+- Tablet (640px-1023px): 2x2 KPI, Drawer nav, responsive table.
+- Desktop (1024px-1919px): Collapsible white sidebar (252px / 72px rail), 12-col symmetric grid (4x3, 8+4, 6+6).
+- TV / 4K (>=1920px, custom `3xl:`): Max width 1920px, scaled typography & chart heights for wallboard readability.
+
+## Mandatory Page Primitives
+Semua halaman modul (Fase 2-5) wajib memakai `PageHeader` dan `SectionCard` dari `src/components/layout/PagePrimitives.tsx`.
