@@ -118,7 +118,7 @@ const NAV_GROUPS: NavGroup[] = [
         href: "/products",
         icon: Flame,
         roles: ["superadmin", "admin", "finance"],
-        ready: false,
+        ready: true,
       },
       {
         label: "Armada & Supir",

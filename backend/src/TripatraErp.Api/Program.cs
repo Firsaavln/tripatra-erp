@@ -33,6 +33,8 @@ builder.Services.AddScoped<DocumentNumberService>();
 builder.Services.AddScoped<InvoiceCalculationService>();
 builder.Services.AddScoped<DashboardService>();
 builder.Services.AddScoped<CustomerService>();
+builder.Services.AddScoped<ProductService>();
+
 
 
 // 3. CORS ketat (wajib explicit origin saat AllowCredentials aktif)
