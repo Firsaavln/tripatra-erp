@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TripatraErp.Api/TripatraErp.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/TripatraErp.Tests/TripatraErp.Tests.csproj" />
+  </Folder>
+</Solution>

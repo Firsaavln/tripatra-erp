@@ -1,0 +1,23 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+*.cache
+.vs/
+appsettings.Local.json
+
+# Next.js & Node
+node_modules/
+frontend/.next/
+frontend/out/
+frontend/build/
+.env
+.env*.local
+*.tsbuildinfo
+
+# Logs & OS
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
