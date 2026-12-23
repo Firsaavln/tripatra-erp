@@ -76,6 +76,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
         modelBuilder.Entity<FuelPriceHistory>(b =>
         {
+            b.HasQueryFilter(x => x.Product.DeletedAt == null);
             b.ToTable("fuel_price_histories", "master");
             b.HasIndex(x => new { x.ProductId, x.EffectiveDate }).IsUnique();
             b.Property(x => x.PriceInclTax).HasPrecision(18, 2);
@@ -119,6 +120,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
         modelBuilder.Entity<QuotationItem>(b =>
         {
+            b.HasQueryFilter(x => x.Quotation.DeletedAt == null && x.Product.DeletedAt == null);
             b.ToTable("quotation_items", "sales");
             b.Property(x => x.PricePerLiter).HasPrecision(18, 2);
             b.Property(x => x.PpnRate).HasPrecision(5, 2);
@@ -172,6 +174,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
         modelBuilder.Entity<InvoiceItem>(b =>
         {
+            b.HasQueryFilter(x => x.Invoice.DeletedAt == null && x.Product.DeletedAt == null);
             b.ToTable("invoice_items", "billing");
             b.Property(x => x.QtyLiter).HasPrecision(12, 2);
             b.Property(x => x.UnitPrice).HasPrecision(18, 4);
@@ -186,6 +189,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
         modelBuilder.Entity<InvoicePayment>(b =>
         {
+            b.HasQueryFilter(x => x.Invoice.DeletedAt == null);
             b.ToTable("invoice_payments", "billing");
             b.HasIndex(x => x.PaymentDate);
             b.Property(x => x.Amount).HasPrecision(18, 2);
