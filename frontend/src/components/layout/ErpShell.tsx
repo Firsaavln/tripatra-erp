@@ -49,6 +49,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { tr } from "zod/v4/locales";
 
 interface NavItem {
   label: string;
@@ -110,7 +111,7 @@ const NAV_GROUPS: NavGroup[] = [
         href: "/customers",
         icon: Building2,
         roles: ["superadmin", "admin", "finance", "operasional"],
-        ready: false,
+        ready: true,
       },
       {
         label: "Produk & Harga BBM",
@@ -528,7 +529,9 @@ export function ErpShell({ children }: { children: ReactNode }) {
                   Aksi Cepat (Aktif di Fase 3–4)
                 </p>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem disabled>Customer Baru</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => router.push("/customers")}>
+                 Customer Baru
+                </DropdownMenuItem>
                 <DropdownMenuItem disabled>Penawaran Harga (SPH)</DropdownMenuItem>
                 <DropdownMenuItem disabled>Delivery Order (DO)</DropdownMenuItem>
                 <DropdownMenuItem disabled>Invoice Tagihan</DropdownMenuItem>
