@@ -38,9 +38,6 @@ builder.Services.AddSingleton<JwtTokenService>();
 builder.Services.AddScoped<DocumentNumberService>();
 builder.Services.AddScoped<InvoiceCalculationService>();
 builder.Services.AddScoped<DashboardService>();
-<<<<<<< HEAD
-builder.Services.AddScoped<InvoiceService>();
-=======
 builder.Services.AddScoped<CustomerService>();
 builder.Services.AddScoped<ProductService>();
 builder.Services.AddScoped<FleetService>();
@@ -50,7 +47,6 @@ builder.Services.AddScoped<QuotationService>();
 builder.Services.AddScoped<DeliveryOrderService>();
 
 
->>>>>>> develop
 
 
 // 3. CORS ketat (wajib explicit origin saat AllowCredentials aktif)
