@@ -1,0 +1,78 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-tripatra_erp}
+      POSTGRES_USER: ${POSTGRES_USER:-tripatra}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD wajib diisi}
+      TZ: Asia/Jakarta
+    volumes:
+      - tripatra_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tripatra} -d ${POSTGRES_DB:-tripatra_erp}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - erp_internal
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__DefaultConnection: "Host=db;Port=5432;Database=${POSTGRES_DB:-tripatra_erp};Username=${POSTGRES_USER:-tripatra};Password=${POSTGRES_PASSWORD}"
+      Jwt__Key: ${JWT_KEY:?JWT_KEY minimal 32 karakter}
+      Jwt__Issuer: ${JWT_ISSUER:-TripatraErp.Api}
+      Jwt__Audience: ${JWT_AUDIENCE:-TripatraErp.Web}
+      Jwt__ExpireMinutes: ${JWT_EXPIRE_MINUTES:-480}
+      Cors__AllowedOrigins__0: "https://${APP_DOMAIN:?APP_DOMAIN wajib diisi}"
+      Database__AutoMigrate: "true"
+    networks:
+      - erp_internal
+
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: /api
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - erp_internal
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      - api
+      - web
+    volumes:
+      - ./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - erp_internal
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    depends_on:
+      - nginx
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN:?CLOUDFLARE_TUNNEL_TOKEN wajib diisi}
+    networks:
+      - erp_internal
+
+volumes:
+  tripatra_pgdata:
+
+networks:
+  erp_internal:
+    driver: bridge

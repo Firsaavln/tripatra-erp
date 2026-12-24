@@ -10,6 +10,7 @@ import {
   Pencil,
   Plus,
   Search,
+  ShieldAlert,
   Truck,
   UserCheck,
   Users,
@@ -17,6 +18,7 @@ import {
 } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { formatLiter, formatNumber } from "@/lib/format";
+import { hasPermission } from "@/lib/permissions";
 import type { AuthUser } from "@/types/api";
 import type {
   DriverItem,
@@ -58,17 +60,13 @@ export default function FleetPage() {
   } | null>(null);
   const [isArchiving, setIsArchiving] = useState(false);
 
-  const { data: currentUser } = useQuery({
+  const { data: currentUser, isLoading: isAuthLoading } = useQuery({
     queryKey: ["auth-me"],
     queryFn: () => apiFetch<AuthUser>("/auth/me"),
   });
 
-  const canManage =
-    currentUser?.role === "superadmin" ||
-    currentUser?.role === "admin" ||
-    currentUser?.role === "operasional";
-  const canArchive =
-    currentUser?.role === "superadmin" || currentUser?.role === "admin";
+  const canView = hasPermission(currentUser, "master.fleet.view");
+  const canManage = hasPermission(currentUser, "master.fleet.manage");
 
   const { data, isLoading } = useQuery({
     queryKey: ["fleet", appliedSearch],
@@ -76,10 +74,12 @@ export default function FleetPage() {
       const qs = appliedSearch ? `?q=${encodeURIComponent(appliedSearch)}` : "";
       return apiFetch<FleetOverviewResponse>(`/master/fleet${qs}`);
     },
+    enabled: canView,
   });
 
   const refreshAll = () => {
     queryClient.invalidateQueries({ queryKey: ["fleet"] });
+    queryClient.invalidateQueries({ queryKey: ["delivery-order-form-options"] });
     queryClient.invalidateQueries({ queryKey: ["dashboard"] });
   };
 
@@ -101,6 +101,32 @@ export default function FleetPage() {
       setIsArchiving(false);
     }
   };
+
+  if (isAuthLoading) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-16 w-full rounded-2xl" />
+        <Skeleton className="h-64 w-full rounded-2xl" />
+      </div>
+    );
+  }
+
+  if (!canView) {
+    return (
+      <SectionCard>
+        <div className="flex flex-col items-center justify-center py-14 text-center">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
+            <ShieldAlert className="h-6 w-6" />
+          </div>
+          <h2 className="text-base font-bold text-slate-900">Akses Terbatas</h2>
+          <p className="mt-1 max-w-md text-xs leading-relaxed text-slate-500">
+            Role akun Anda tidak memiliki izin <strong>Lihat Armada &amp; Supir</strong>.
+            Hubungi Superadmin jika Anda memerlukan akses ke modul Armada &amp; Pengemudi.
+          </p>
+        </div>
+      </SectionCard>
+    );
+  }
 
   const summary = data?.summary ?? {
     totalVehicles: 0,
@@ -300,23 +326,21 @@ export default function FleetPage() {
                         <Pencil className="h-3.5 w-3.5" />
                         Edit
                       </Button>
-                      {canArchive && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() =>
-                            setArchiveTarget({
-                              type: "vehicle",
-                              id: v.id,
-                              label: `Armada ${v.plateNumber}`,
-                            })
-                          }
-                          className="h-8 gap-1 rounded-lg px-2.5 text-xs text-rose-600 hover:bg-rose-50"
-                        >
-                          <Archive className="h-3.5 w-3.5" />
-                          Arsip
-                        </Button>
-                      )}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() =>
+                          setArchiveTarget({
+                            type: "vehicle",
+                            id: v.id,
+                            label: `Armada ${v.plateNumber}`,
+                          })
+                        }
+                        className="h-8 gap-1 rounded-lg px-2.5 text-xs text-rose-600 hover:bg-rose-50"
+                      >
+                        <Archive className="h-3.5 w-3.5" />
+                        Arsip
+                      </Button>
                     </div>
                   )}
                 </div>
@@ -395,23 +419,21 @@ export default function FleetPage() {
                         <Pencil className="h-3.5 w-3.5" />
                         Edit
                       </Button>
-                      {canArchive && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() =>
-                            setArchiveTarget({
-                              type: "driver",
-                              id: d.id,
-                              label: `Pengemudi ${d.name}`,
-                            })
-                          }
-                          className="h-8 gap-1 rounded-lg px-2.5 text-xs text-rose-600 hover:bg-rose-50"
-                        >
-                          <Archive className="h-3.5 w-3.5" />
-                          Arsip
-                        </Button>
-                      )}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() =>
+                          setArchiveTarget({
+                            type: "driver",
+                            id: d.id,
+                            label: `Pengemudi ${d.name}`,
+                          })
+                        }
+                        className="h-8 gap-1 rounded-lg px-2.5 text-xs text-rose-600 hover:bg-rose-50"
+                      >
+                        <Archive className="h-3.5 w-3.5" />
+                        Arsip
+                      </Button>
                     </div>
                   )}
                 </div>
@@ -422,18 +444,22 @@ export default function FleetPage() {
       </div>
 
       {/* Modals */}
-      <VehicleFormDialog
-        open={vehicleDialogOpen}
-        onOpenChange={setVehicleDialogOpen}
-        vehicle={editingVehicle}
-        onSaved={refreshAll}
-      />
-      <DriverFormDialog
-        open={driverDialogOpen}
-        onOpenChange={setDriverDialogOpen}
-        driver={editingDriver}
-        onSaved={refreshAll}
-      />
+      {canManage && (
+        <>
+          <VehicleFormDialog
+            open={vehicleDialogOpen}
+            onOpenChange={setVehicleDialogOpen}
+            vehicle={editingVehicle}
+            onSaved={refreshAll}
+          />
+          <DriverFormDialog
+            open={driverDialogOpen}
+            onOpenChange={setDriverDialogOpen}
+            driver={editingDriver}
+            onSaved={refreshAll}
+          />
+        </>
+      )}
 
       <Dialog
         open={Boolean(archiveTarget)}

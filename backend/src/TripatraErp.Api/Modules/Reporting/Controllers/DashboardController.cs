@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TripatraErp.Api.Modules.Reporting.Dtos;
 using TripatraErp.Api.Modules.Reporting.Services;
+using TripatraErp.Api.Shared.Security;
 
 namespace TripatraErp.Api.Modules.Reporting.Controllers;
 
@@ -12,19 +13,13 @@ public sealed class DashboardController(DashboardService dashboardService) : Con
     [AllowAnonymous]
     [HttpGet("branding")]
     public async Task<ActionResult<CompanyBrandingDto>> GetBranding(CancellationToken ct)
-    {
-        var branding = await dashboardService.GetBrandingAsync(ct);
-        return Ok(branding);
-    }
+        => Ok(await dashboardService.GetBrandingAsync(ct));
 
-    [Authorize]
     [HttpGet("dashboard")]
+    [RequirePermission(PermissionCatalog.DashboardView)]
     public async Task<ActionResult<DashboardResponseDto>> GetDashboard(
         [FromQuery] string? month,
         [FromQuery] int range = 6,
         CancellationToken ct = default)
-    {
-        var data = await dashboardService.GetDashboardAsync(month, range, ct);
-        return Ok(data);
-    }
+        => Ok(await dashboardService.GetDashboardAsync(month, range, ct));
 }

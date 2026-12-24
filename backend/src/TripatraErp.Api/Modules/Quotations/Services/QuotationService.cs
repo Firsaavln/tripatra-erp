@@ -175,6 +175,10 @@ public sealed class QuotationService(
         long? userId,
         CancellationToken ct = default)
     {
+        var reqError = ValidateRequest(req);
+        if (reqError is not null)
+            return (null, reqError);
+
         var customer = await db.Customers.AsNoTracking()
             .FirstOrDefaultAsync(c => c.Id == req.CustomerId && c.IsActive, ct);
 
@@ -183,16 +187,14 @@ public sealed class QuotationService(
 
         var productIds = req.Items.Select(i => i.ProductId).Distinct().ToList();
         var productMap = await db.Products.AsNoTracking()
-            .Where(p => productIds.Contains(p.Id))
+            .Where(p => productIds.Contains(p.Id) && p.IsActive)
             .ToDictionaryAsync(p => p.Id, ct);
 
         if (productMap.Count != productIds.Count)
-            return (null, "Salah satu produk BBM yang dipilih tidak valid.");
+            return (null, "Salah satu produk BBM yang dipilih tidak ditemukan atau sudah tidak aktif.");
 
-        if (req.ValidUntil.HasValue && req.ValidUntil.Value < req.QuotationDate)
-            return (null, "Tanggal berlaku (Valid Until) tidak boleh lebih awal dari tanggal surat.");
-
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var useTx = db.Database.IsRelational();
+        await using var tx = useTx ? await db.Database.BeginTransactionAsync(ct) : null;
 
         var quotationNo = await documentNumberService.GenerateAsync(
             DocumentNumberService.TypeQuotation, req.QuotationDate, ct);
@@ -218,7 +220,7 @@ public sealed class QuotationService(
 
         db.Quotations.Add(entity);
         await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
 
         return (MapDetail(entity), null);
     }
@@ -228,6 +230,10 @@ public sealed class QuotationService(
         UpsertQuotationRequest req,
         CancellationToken ct = default)
     {
+        var reqError = ValidateRequest(req);
+        if (reqError is not null)
+            return (null, false, reqError);
+
         var entity = await db.Quotations
             .Include(q => q.Items)
             .FirstOrDefaultAsync(q => q.Id == id, ct);
@@ -237,6 +243,9 @@ public sealed class QuotationService(
 
         if (entity.Status is not ("draft" or "sent"))
             return (null, false, $"Penawaran berstatus '{entity.Status.ToUpperInvariant()}' sudah terkunci untuk integritas audit.");
+
+        if (await IsReferencedByActiveDocsAsync(id, ct))
+            return (null, false, "Penawaran (SPH) ini sudah digunakan pada DO/Invoice aktif sehingga tidak dapat diubah.");
 
         var customer = await db.Customers.AsNoTracking()
             .FirstOrDefaultAsync(c => c.Id == req.CustomerId && c.IsActive, ct);
@@ -251,9 +260,6 @@ public sealed class QuotationService(
 
         if (productMap.Count != productIds.Count)
             return (null, false, "Salah satu produk BBM yang dipilih tidak valid.");
-
-        if (req.ValidUntil.HasValue && req.ValidUntil.Value < req.QuotationDate)
-            return (null, false, "Tanggal berlaku (Valid Until) tidak boleh lebih awal dari tanggal surat.");
 
         entity.QuotationDate = req.QuotationDate;
         entity.ValidUntil = req.ValidUntil;
@@ -290,6 +296,12 @@ public sealed class QuotationService(
         if (entity is null)
             return (null, true, null);
 
+        if (entity.Status == "approved" && nextStatus != "approved" &&
+            await IsReferencedByActiveDocsAsync(id, ct))
+        {
+            return (null, false, "Penawaran (SPH) ini sudah digunakan pada DO/Invoice aktif sehingga statusnya terkunci.");
+        }
+
         entity.Status = nextStatus;
         await db.SaveChangesAsync(ct);
 
@@ -307,9 +319,48 @@ public sealed class QuotationService(
         if (entity.Status is "approved" or "sent")
             return (false, "Penawaran yang sudah dikirim atau disetujui tidak dapat diarsipkan. Ubah status ke Expired/Rejected terlebih dahulu.");
 
+        if (await IsReferencedByActiveDocsAsync(id, ct))
+            return (false, "Penawaran (SPH) ini sudah terhubung ke DO/Invoice aktif dan tidak boleh diarsipkan.");
+
         entity.DeletedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
         return (false, null);
+    }
+
+    private static string? ValidateRequest(UpsertQuotationRequest req)
+    {
+        if (req.Items.Count == 0)
+            return "Penawaran harga minimal harus memiliki 1 baris item produk.";
+
+        if (req.ValidUntil.HasValue && req.ValidUntil.Value < req.QuotationDate)
+            return "Tanggal berlaku (Valid Until) tidak boleh lebih awal dari tanggal surat.";
+
+        if (string.IsNullOrWhiteSpace(req.Subject))
+            return "Perihal (Subject) penawaran wajib diisi.";
+
+        if (req.MinOrderLiter <= 0)
+            return "Minimal order (liter) harus lebih besar dari 0.";
+
+        if (req.LeadTimeDays < 0)
+            return "Estimasi pengiriman (Lead Time) tidak boleh bernilai negatif.";
+
+        if (req.Items.Any(i => i.PricePerLiter <= 0m))
+            return "Harga per liter pada setiap item harus lebih besar dari 0.";
+
+        if (req.Items.Any(i => i.PpnRate < 0m || i.PpnRate > 100m))
+            return "Tarif PPN harus berada di antara 0% sampai 100%.";
+
+        return null;
+    }
+
+    private async Task<bool> IsReferencedByActiveDocsAsync(long quotationId, CancellationToken ct)
+    {
+        var usedInDo = await db.DeliveryOrders.AsNoTracking()
+            .AnyAsync(d => d.QuotationId == quotationId && d.Status != "cancelled", ct);
+        if (usedInDo) return true;
+
+        return await db.Invoices.AsNoTracking()
+            .AnyAsync(i => i.QuotationId == quotationId && i.PaymentStatus != "void", ct);
     }
 
     private static List<QuotationItem> BuildItems(

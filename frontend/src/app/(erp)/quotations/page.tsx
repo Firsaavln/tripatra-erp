@@ -16,10 +16,12 @@ import {
   Printer,
   Search,
   Send,
+  ShieldAlert,
   X,
 } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { formatDateId, formatNumber, formatRupiah } from "@/lib/format";
+import { hasPermission } from "@/lib/permissions";
 import type { AuthUser } from "@/types/api";
 import type {
   QuotationListItem,
@@ -62,17 +64,13 @@ export default function QuotationsPage() {
   const [archiving, setArchiving] = useState<QuotationListItem | null>(null);
   const [isMutating, setIsMutating] = useState(false);
 
-  const { data: currentUser } = useQuery({
+  const { data: currentUser, isLoading: isAuthLoading } = useQuery({
     queryKey: ["auth-me"],
     queryFn: () => apiFetch<AuthUser>("/auth/me"),
   });
 
-  const canManage =
-    currentUser?.role === "superadmin" ||
-    currentUser?.role === "admin" ||
-    currentUser?.role === "finance";
-  const canArchive =
-    currentUser?.role === "superadmin" || currentUser?.role === "admin";
+  const canView = hasPermission(currentUser, "quotations.view");
+  const canManage = hasPermission(currentUser, "quotations.manage");
 
   const { data: res, isLoading } = useQuery({
     queryKey: ["quotations", appliedSearch, statusFilter, monthFilter, page],
@@ -83,10 +81,13 @@ export default function QuotationsPage() {
       if (monthFilter) params.set("month", monthFilter);
       return apiFetch<QuotationListResponse>(`/quotations?${params.toString()}`);
     },
+    enabled: canView,
   });
 
   const refreshAll = () => {
     queryClient.invalidateQueries({ queryKey: ["quotations"] });
+    queryClient.invalidateQueries({ queryKey: ["quotation-form-options"] });
+    queryClient.invalidateQueries({ queryKey: ["delivery-order-form-options"] });
     queryClient.invalidateQueries({ queryKey: ["dashboard"] });
   };
 
@@ -117,6 +118,32 @@ export default function QuotationsPage() {
       setIsMutating(false);
     }
   };
+
+  if (isAuthLoading) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-16 w-full rounded-2xl" />
+        <Skeleton className="h-64 w-full rounded-2xl" />
+      </div>
+    );
+  }
+
+  if (!canView) {
+    return (
+      <SectionCard>
+        <div className="flex flex-col items-center justify-center py-14 text-center">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
+            <ShieldAlert className="h-6 w-6" />
+          </div>
+          <h2 className="text-base font-bold text-slate-900">Akses Terbatas</h2>
+          <p className="mt-1 max-w-md text-xs leading-relaxed text-slate-500">
+            Role akun Anda tidak memiliki izin <strong>Lihat &amp; Cetak SPH</strong>.
+            Hubungi Superadmin jika Anda memerlukan akses ke modul Penawaran Harga.
+          </p>
+        </div>
+      </SectionCard>
+    );
+  }
 
   const summary = res?.summary ?? { total: 0, draft: 0, sent: 0, approved: 0, closed: 0 };
   const paged = res?.data;
@@ -288,6 +315,11 @@ export default function QuotationsPage() {
             <div className="divide-y divide-slate-100 md:hidden">
               {items.map((item) => {
                 const editable = item.status === "draft" || item.status === "sent";
+                const archivable =
+                  item.status === "draft" ||
+                  item.status === "rejected" ||
+                  item.status === "expired";
+
                 return (
                   <div key={item.id} className="space-y-2.5 p-4">
                     <div className="flex items-start justify-between gap-2">
@@ -342,6 +374,17 @@ export default function QuotationsPage() {
                         >
                           <Pencil className="h-3.5 w-3.5" />
                           Edit
+                        </Button>
+                      )}
+                      {canManage && archivable && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setArchiving(item)}
+                          className="h-8 rounded-lg border-rose-200 px-2 text-rose-600"
+                          aria-label="Arsipkan penawaran"
+                        >
+                          <Archive className="h-3.5 w-3.5" />
                         </Button>
                       )}
                     </div>
@@ -455,7 +498,7 @@ export default function QuotationsPage() {
                               </Button>
                             )}
 
-                            {canArchive && archivable && (
+                            {canManage && archivable && (
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -510,12 +553,14 @@ export default function QuotationsPage() {
         )}
       </SectionCard>
 
-      <QuotationFormDialog
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        quotationId={editingId}
-        onSaved={refreshAll}
-      />
+      {canManage && (
+        <QuotationFormDialog
+          open={formOpen}
+          onOpenChange={setFormOpen}
+          quotationId={editingId}
+          onSaved={refreshAll}
+        />
+      )}
 
       <Dialog
         open={Boolean(archiving)}

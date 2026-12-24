@@ -14,10 +14,12 @@ import {
   Pencil,
   Plus,
   Search,
+  ShieldAlert,
   X,
 } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { formatNumber, getCompanyInitials } from "@/lib/format";
+import { hasPermission } from "@/lib/permissions";
 import type { AuthUser } from "@/types/api";
 import type { CustomerItem, CustomerListResponse } from "@/types/master";
 import { PageHeader, SectionCard } from "@/components/layout/PagePrimitives";
@@ -48,13 +50,13 @@ export default function CustomersPage() {
   const [archivingCustomer, setArchivingCustomer] = useState<CustomerItem | null>(null);
   const [isArchiving, setIsArchiving] = useState(false);
 
-  const { data: currentUser } = useQuery({
+  const { data: currentUser, isLoading: isAuthLoading } = useQuery({
     queryKey: ["auth-me"],
     queryFn: () => apiFetch<AuthUser>("/auth/me"),
   });
 
-  const canArchive =
-    currentUser?.role === "superadmin" || currentUser?.role === "admin";
+  const canView = hasPermission(currentUser, "master.customers.view");
+  const canManage = hasPermission(currentUser, "master.customers.manage");
 
   const { data: res, isLoading } = useQuery({
     queryKey: ["customers", appliedSearch, term, status, page],
@@ -68,10 +70,14 @@ export default function CustomersPage() {
       if (status) params.set("status", status);
       return apiFetch<CustomerListResponse>(`/master/customers?${params.toString()}`);
     },
+    enabled: canView,
   });
 
   const refreshData = () => {
     queryClient.invalidateQueries({ queryKey: ["customers"] });
+    queryClient.invalidateQueries({ queryKey: ["quotation-form-options"] });
+    queryClient.invalidateQueries({ queryKey: ["delivery-order-form-options"] });
+    queryClient.invalidateQueries({ queryKey: ["invoice-form-options"] });
     queryClient.invalidateQueries({ queryKey: ["dashboard"] });
   };
 
@@ -108,6 +114,32 @@ export default function CustomersPage() {
     }
   };
 
+  if (isAuthLoading) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-16 w-full rounded-2xl" />
+        <Skeleton className="h-64 w-full rounded-2xl" />
+      </div>
+    );
+  }
+
+  if (!canView) {
+    return (
+      <SectionCard>
+        <div className="flex flex-col items-center justify-center py-14 text-center">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
+            <ShieldAlert className="h-6 w-6" />
+          </div>
+          <h2 className="text-base font-bold text-slate-900">Akses Terbatas</h2>
+          <p className="mt-1 max-w-md text-xs leading-relaxed text-slate-500">
+            Role akun Anda tidak memiliki izin <strong>Lihat Customer</strong>. Hubungi
+            Superadmin jika Anda memerlukan akses ke Master Data Customer.
+          </p>
+        </div>
+      </SectionCard>
+    );
+  }
+
   const summary = res?.summary ?? { total: 0, active: 0, cod: 0, tempo: 0 };
   const paged = res?.data;
   const items = paged?.items ?? [];
@@ -120,16 +152,18 @@ export default function CustomersPage() {
         title="Master Data Customer"
         subtitle="Direktori pembeli resmi untuk Penawaran Harga (SPH), Delivery Order, dan Invoice PPN 11%"
         actions={
-          <Button
-            onClick={() => {
-              setEditingCustomer(null);
-              setFormOpen(true);
-            }}
-            className="h-9 gap-1.5 rounded-xl bg-slate-900 px-4 text-xs font-semibold text-white hover:bg-slate-800 3xl:h-10 3xl:text-sm"
-          >
-            <Plus className="h-4 w-4" />
-            Tambah Customer
-          </Button>
+          canManage && (
+            <Button
+              onClick={() => {
+                setEditingCustomer(null);
+                setFormOpen(true);
+              }}
+              className="h-9 gap-1.5 rounded-xl bg-slate-900 px-4 text-xs font-semibold text-white hover:bg-slate-800 3xl:h-10 3xl:text-sm"
+            >
+              <Plus className="h-4 w-4" />
+              Tambah Customer
+            </Button>
+          )
         }
       />
 
@@ -311,20 +345,20 @@ export default function CustomersPage() {
                     </span>
                   </div>
 
-                  <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-2.5">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setEditingCustomer(c);
-                        setFormOpen(true);
-                      }}
-                      className="h-8 gap-1.5 rounded-lg text-xs"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                      Edit
-                    </Button>
-                    {canArchive && (
+                  {canManage && (
+                    <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-2.5">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setEditingCustomer(c);
+                          setFormOpen(true);
+                        }}
+                        className="h-8 gap-1.5 rounded-lg text-xs"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        Edit
+                      </Button>
                       <Button
                         variant="ghost"
                         size="sm"
@@ -334,8 +368,8 @@ export default function CustomersPage() {
                         <Archive className="h-3.5 w-3.5" />
                         Arsip
                       </Button>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -350,7 +384,7 @@ export default function CustomersPage() {
                     <th className="px-4 py-3">Termin Default</th>
                     <th className="px-4 py-3 text-center">Dokumen</th>
                     <th className="px-4 py-3">Status</th>
-                    <th className="px-5 py-3 text-right">Aksi</th>
+                    {canManage && <th className="px-5 py-3 text-right">Aksi</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
@@ -433,21 +467,21 @@ export default function CustomersPage() {
                         </span>
                       </td>
 
-                      <td className="px-5 py-3.5 text-right">
-                        <div className="inline-flex items-center gap-1">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => {
-                              setEditingCustomer(c);
-                              setFormOpen(true);
-                            }}
-                            className="h-8 gap-1 rounded-lg px-2.5 text-xs text-slate-700 hover:bg-slate-100"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                            Edit
-                          </Button>
-                          {canArchive && (
+                      {canManage && (
+                        <td className="px-5 py-3.5 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => {
+                                setEditingCustomer(c);
+                                setFormOpen(true);
+                              }}
+                              className="h-8 gap-1 rounded-lg px-2.5 text-xs text-slate-700 hover:bg-slate-100"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                              Edit
+                            </Button>
                             <Button
                               variant="ghost"
                               size="sm"
@@ -457,9 +491,9 @@ export default function CustomersPage() {
                               <Archive className="h-3.5 w-3.5" />
                               Arsip
                             </Button>
-                          )}
-                        </div>
-                      </td>
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -502,12 +536,14 @@ export default function CustomersPage() {
       </SectionCard>
 
       {/* Modal Tambah / Edit Customer */}
-      <CustomerFormDialog
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        customer={editingCustomer}
-        onSaved={refreshData}
-      />
+      {canManage && (
+        <CustomerFormDialog
+          open={formOpen}
+          onOpenChange={setFormOpen}
+          customer={editingCustomer}
+          onSaved={refreshData}
+        />
+      )}
 
       {/* Dialog Konfirmasi Arsip (Soft Delete) */}
       <Dialog

@@ -11,9 +11,11 @@ import {
   Pencil,
   Plus,
   Receipt,
+  ShieldAlert,
 } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
+import { hasPermission } from "@/lib/permissions";
 import type { AuthUser } from "@/types/api";
 import type { BankAccountItem, BankAccountListResponse } from "@/types/master";
 import { PageHeader, SectionCard } from "@/components/layout/PagePrimitives";
@@ -38,25 +40,24 @@ export default function BankAccountsPage() {
   const [archiving, setArchiving] = useState<BankAccountItem | null>(null);
   const [isArchiving, setIsArchiving] = useState(false);
 
-  const { data: currentUser } = useQuery({
+  const { data: currentUser, isLoading: isAuthLoading } = useQuery({
     queryKey: ["auth-me"],
     queryFn: () => apiFetch<AuthUser>("/auth/me"),
   });
 
-  const canManage =
-    currentUser?.role === "superadmin" ||
-    currentUser?.role === "admin" ||
-    currentUser?.role === "finance";
-  const canArchive =
-    currentUser?.role === "superadmin" || currentUser?.role === "admin";
+  const canView = hasPermission(currentUser, "master.banks.view");
+  const canManage = hasPermission(currentUser, "master.banks.manage");
 
   const { data, isLoading } = useQuery({
     queryKey: ["bank-accounts"],
     queryFn: () => apiFetch<BankAccountListResponse>("/master/bank-accounts"),
+    enabled: canView,
   });
 
   const refreshAll = () => {
     queryClient.invalidateQueries({ queryKey: ["bank-accounts"] });
+    queryClient.invalidateQueries({ queryKey: ["invoice-form-options"] });
+    queryClient.invalidateQueries({ queryKey: ["quotation-form-options"] });
     queryClient.invalidateQueries({ queryKey: ["dashboard"] });
   };
 
@@ -76,6 +77,32 @@ export default function BankAccountsPage() {
       setIsArchiving(false);
     }
   };
+
+  if (isAuthLoading) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-16 w-full rounded-2xl" />
+        <Skeleton className="h-64 w-full rounded-2xl" />
+      </div>
+    );
+  }
+
+  if (!canView) {
+    return (
+      <SectionCard>
+        <div className="flex flex-col items-center justify-center py-14 text-center">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
+            <ShieldAlert className="h-6 w-6" />
+          </div>
+          <h2 className="text-base font-bold text-slate-900">Akses Terbatas</h2>
+          <p className="mt-1 max-w-md text-xs leading-relaxed text-slate-500">
+            Role akun Anda tidak memiliki izin <strong>Lihat Rekening Bank</strong>.
+            Hubungi Superadmin jika Anda memerlukan akses ke daftar rekening perusahaan.
+          </p>
+        </div>
+      </SectionCard>
+    );
+  }
 
   const summary = data?.summary ?? {
     total: 0,
@@ -215,17 +242,15 @@ export default function BankAccountsPage() {
                         <Pencil className="h-3.5 w-3.5" />
                         Edit
                       </Button>
-                      {canArchive && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setArchiving(b)}
-                          className="h-8 gap-1 rounded-lg text-xs text-rose-600 hover:bg-rose-50"
-                        >
-                          <Archive className="h-3.5 w-3.5" />
-                          Arsip
-                        </Button>
-                      )}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setArchiving(b)}
+                        className="h-8 gap-1 rounded-lg text-xs text-rose-600 hover:bg-rose-50"
+                      >
+                        <Archive className="h-3.5 w-3.5" />
+                        Arsip
+                      </Button>
                     </div>
                   )}
                 </div>
@@ -313,17 +338,15 @@ export default function BankAccountsPage() {
                               <Pencil className="h-3.5 w-3.5" />
                               Edit
                             </Button>
-                            {canArchive && (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setArchiving(b)}
-                                className="h-8 gap-1 rounded-lg px-2.5 text-xs text-rose-600 hover:bg-rose-50"
-                              >
-                                <Archive className="h-3.5 w-3.5" />
-                                Arsip
-                              </Button>
-                            )}
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setArchiving(b)}
+                              className="h-8 gap-1 rounded-lg px-2.5 text-xs text-rose-600 hover:bg-rose-50"
+                            >
+                              <Archive className="h-3.5 w-3.5" />
+                              Arsip
+                            </Button>
                           </div>
                         </td>
                       )}
@@ -336,13 +359,15 @@ export default function BankAccountsPage() {
         )}
       </SectionCard>
 
-      <BankAccountFormDialog
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        account={editing}
-        nextSortOrder={nextSortOrder}
-        onSaved={refreshAll}
-      />
+      {canManage && (
+        <BankAccountFormDialog
+          open={formOpen}
+          onOpenChange={setFormOpen}
+          account={editing}
+          nextSortOrder={nextSortOrder}
+          onSaved={refreshAll}
+        />
+      )}
 
       <Dialog
         open={Boolean(archiving)}

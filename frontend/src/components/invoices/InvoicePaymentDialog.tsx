@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import { CheckCircle2, CreditCard, Trash2 } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { formatDateId, formatRupiah } from "@/lib/format";
+import { hasPermission } from "@/lib/permissions";
+import type { AuthUser } from "@/types/api";
 import type { BankAccountItem, BankAccountListResponse } from "@/types/master";
 import type {
   CreateInvoicePaymentPayload,
@@ -29,6 +31,11 @@ function todayIso(): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
+function exactAmountInput(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return "";
+  return String(Number(value.toFixed(2)));
+}
+
 function PaymentEntryForm({
   invoiceId,
   remainingAmount,
@@ -48,18 +55,25 @@ function PaymentEntryForm({
   const [bankAccountId, setBankAccountId] = useState<string>(
     activeBanks[0] ? String(activeBanks[0].id) : ""
   );
-  const [amount, setAmount] = useState<string>(
-    remainingAmount > 0 ? String(Math.round(remainingAmount)) : ""
-  );
+  const [amount, setAmount] = useState<string>(exactAmountInput(remainingAmount));
   const [referenceNo, setReferenceNo] = useState("");
   const [notes, setNotes] = useState("");
+
+  const maxRemaining = Number(remainingAmount.toFixed(2));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     const numAmount = Number(amount);
-    if (!numAmount || numAmount <= 0) {
+    if (!Number.isFinite(numAmount) || numAmount <= 0) {
       toast.error("Masukkan nominal pembayaran yang valid.");
+      return;
+    }
+
+    if (numAmount > maxRemaining) {
+      toast.error(
+        `Nominal pembayaran melebihi sisa tagihan (${formatRupiah(maxRemaining)}).`
+      );
       return;
     }
 
@@ -68,7 +82,7 @@ function PaymentEntryForm({
       const payload: CreateInvoicePaymentPayload = {
         bankAccountId: bankAccountId ? Number(bankAccountId) : null,
         paymentDate,
-        amount: numAmount,
+        amount: Number(numAmount.toFixed(2)),
         referenceNo: referenceNo.trim() || null,
         notes: notes.trim() || null,
       };
@@ -100,7 +114,7 @@ function PaymentEntryForm({
         </p>
         <button
           type="button"
-          onClick={() => setAmount(String(Math.round(remainingAmount)))}
+          onClick={() => setAmount(exactAmountInput(maxRemaining))}
           className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 transition hover:bg-emerald-100"
         >
           Isi Sisa Penuh
@@ -129,9 +143,9 @@ function PaymentEntryForm({
           <Input
             id="pay-amount"
             type="number"
-            min={1}
-            max={remainingAmount}
-            step="1"
+            min={0.01}
+            max={maxRemaining}
+            step="0.01"
             required
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
@@ -213,6 +227,18 @@ export function InvoicePaymentDialog({
 }) {
   const queryClient = useQueryClient();
   const [isSaving, setIsSaving] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [deleteReason, setDeleteReason] = useState("");
+
+  const { data: currentUser } = useQuery({
+    queryKey: ["auth-me"],
+    queryFn: () => apiFetch<AuthUser>("/auth/me"),
+    enabled: open,
+  });
+
+  const canAddPayment = hasPermission(currentUser, "billing.payments.manage");
+  const canDeletePayment = hasPermission(currentUser, "billing.payments.delete");
+  const canViewBanks = hasPermission(currentUser, "master.banks.view");
 
   const { data: detail, isLoading } = useQuery({
     queryKey: ["invoice-detail", invoiceId],
@@ -223,7 +249,7 @@ export function InvoicePaymentDialog({
   const { data: bankRes } = useQuery({
     queryKey: ["bank-accounts"],
     queryFn: () => apiFetch<BankAccountListResponse>("/master/bank-accounts"),
-    enabled: open,
+    enabled: open && canAddPayment && canViewBanks,
   });
 
   const activeBanks = (bankRes?.items ?? []).filter((b) => b.isActive);
@@ -233,14 +259,24 @@ export function InvoicePaymentDialog({
     onUpdated();
   };
 
-  const handleDeletePayment = async (paymentId: number) => {
+  const handleConfirmDeletePayment = async (paymentId: number) => {
     if (!invoiceId) return;
+    const trimmedReason = deleteReason.trim();
+    if (trimmedReason.length < 5) {
+      toast.error("Masukkan alasan penghapusan pembayaran minimal 5 karakter.");
+      return;
+    }
+
     setIsSaving(true);
     try {
-      await apiFetch<InvoiceDetail>(`/invoices/${invoiceId}/payments/${paymentId}`, {
-        method: "DELETE",
-      });
-      toast.success("Entri pembayaran berhasil dihapus.");
+      const params = new URLSearchParams({ reason: trimmedReason });
+      await apiFetch<InvoiceDetail>(
+        `/invoices/${invoiceId}/payments/${paymentId}?${params.toString()}`,
+        { method: "DELETE" }
+      );
+      toast.success("Entri pembayaran berhasil dihapus dan tercatat di Audit Log.");
+      setConfirmDeleteId(null);
+      setDeleteReason("");
       refreshDetail();
     } catch (err) {
       toast.error(
@@ -252,7 +288,16 @@ export function InvoicePaymentDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) {
+          setConfirmDeleteId(null);
+          setDeleteReason("");
+        }
+        onOpenChange(nextOpen);
+      }}
+    >
       <DialogContent className="max-h-[92vh] overflow-y-auto rounded-2xl border-slate-200 bg-white sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-lg font-bold text-slate-900">
@@ -302,7 +347,9 @@ export function InvoicePaymentDialog({
             </div>
 
             {/* Form Catat Pembayaran Baru */}
-            {detail.paymentStatus !== "paid" && detail.paymentStatus !== "void" ? (
+            {canAddPayment &&
+            detail.paymentStatus !== "paid" &&
+            detail.paymentStatus !== "void" ? (
               <PaymentEntryForm
                 key={`${detail.id}-${detail.remainingAmount}-${activeBanks[0]?.id ?? "cash"}`}
                 invoiceId={detail.id}
@@ -331,37 +378,73 @@ export function InvoicePaymentDialog({
               ) : (
                 <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
                   {detail.payments.map((p) => (
-                    <div
-                      key={p.id}
-                      className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <p className="erp-num font-bold text-slate-900">
-                          {formatRupiah(p.amount)}{" "}
-                          <span className="font-normal text-slate-500">
-                            · {formatDateId(p.paymentDate)}
-                          </span>
-                        </p>
-                        <p className="truncate text-[11px] text-slate-500">
-                          {p.bankName
-                            ? `${p.bankName} (${p.bankAccountNumber})`
-                            : "Tunai / Kas"}
-                          {p.referenceNo ? ` · Ref: ${p.referenceNo}` : ""}
-                          {p.notes ? ` · ${p.notes}` : ""}
-                        </p>
+                    <div key={p.id} className="space-y-2 px-3.5 py-2.5 text-xs">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="erp-num font-bold text-slate-900">
+                            {formatRupiah(p.amount)}{" "}
+                            <span className="font-normal text-slate-500">
+                              · {formatDateId(p.paymentDate)}
+                            </span>
+                          </p>
+                          <p className="truncate text-[11px] text-slate-500">
+                            {p.bankName
+                              ? `${p.bankName} (${p.bankAccountNumber})`
+                              : "Tunai / Kas"}
+                            {p.referenceNo ? ` · Ref: ${p.referenceNo}` : ""}
+                            {p.notes ? ` · ${p.notes}` : ""}
+                          </p>
+                        </div>
+
+                        {canDeletePayment && detail.paymentStatus !== "void" && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={isSaving}
+                            onClick={() => {
+                              setConfirmDeleteId(confirmDeleteId === p.id ? null : p.id);
+                              setDeleteReason("");
+                            }}
+                            className="h-7 rounded-lg px-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            aria-label="Hapus pembayaran"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
                       </div>
 
-                      {detail.paymentStatus !== "void" && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          disabled={isSaving}
-                          onClick={() => handleDeletePayment(p.id)}
-                          className="h-7 rounded-lg px-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                          aria-label="Hapus pembayaran"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
+                      {confirmDeleteId === p.id && (
+                        <div className="flex flex-col gap-2 rounded-xl border border-rose-200 bg-rose-50/70 p-2.5 sm:flex-row sm:items-center">
+                          <Input
+                            value={deleteReason}
+                            onChange={(e) => setDeleteReason(e.target.value)}
+                            placeholder="Alasan hapus pembayaran (min. 5 karakter)..."
+                            className="h-8 flex-1 rounded-lg border-rose-200 bg-white text-xs"
+                          />
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setConfirmDeleteId(null);
+                                setDeleteReason("");
+                              }}
+                              className="h-8 rounded-lg border-slate-200 bg-white text-xs"
+                            >
+                              Batal
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={isSaving || deleteReason.trim().length < 5}
+                              onClick={() => handleConfirmDeletePayment(p.id)}
+                              className="h-8 rounded-lg bg-rose-600 text-xs text-white hover:bg-rose-700"
+                            >
+                              Hapus
+                            </Button>
+                          </div>
+                        </div>
                       )}
                     </div>
                   ))}

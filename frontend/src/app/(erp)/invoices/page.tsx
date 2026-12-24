@@ -15,11 +15,13 @@ import {
   Printer,
   Receipt,
   Search,
+  ShieldAlert,
   Wallet,
   X,
 } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { formatDateId, formatLiter, formatNumber, formatRupiah } from "@/lib/format";
+import { hasPermission } from "@/lib/permissions";
 import type { AuthUser } from "@/types/api";
 import type {
   InvoiceListItem,
@@ -39,6 +41,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 
 const STATUS_META: Record<InvoicePaymentStatus, { label: string; badge: string }> = {
@@ -61,17 +65,19 @@ export default function InvoicesPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [paymentInvoiceId, setPaymentInvoiceId] = useState<number | null>(null);
   const [voidingInvoice, setVoidingInvoice] = useState<InvoiceListItem | null>(null);
+  const [voidReason, setVoidReason] = useState("");
   const [isMutating, setIsMutating] = useState(false);
 
-  const { data: currentUser } = useQuery({
+  const { data: currentUser, isLoading: isAuthLoading } = useQuery({
     queryKey: ["auth-me"],
     queryFn: () => apiFetch<AuthUser>("/auth/me"),
   });
 
-  const canManage =
-    currentUser?.role === "superadmin" ||
-    currentUser?.role === "admin" ||
-    currentUser?.role === "finance";
+  const canView = hasPermission(currentUser, "billing.invoices.view");
+  const canManage = hasPermission(currentUser, "billing.invoices.manage");
+  const canVoid = hasPermission(currentUser, "billing.invoices.void");
+  const canManagePayments = hasPermission(currentUser, "billing.payments.manage");
+  const canDeletePayments = hasPermission(currentUser, "billing.payments.delete");
 
   const { data: res, isLoading } = useQuery({
     queryKey: ["invoices", appliedSearch, statusFilter, monthFilter, page],
@@ -82,21 +88,33 @@ export default function InvoicesPage() {
       if (monthFilter) params.set("month", monthFilter);
       return apiFetch<InvoiceListResponse>(`/invoices?${params.toString()}`);
     },
+    enabled: canView,
   });
 
   const refreshAll = () => {
     queryClient.invalidateQueries({ queryKey: ["invoices"] });
+    queryClient.invalidateQueries({ queryKey: ["invoice-form-options"] });
     queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     queryClient.invalidateQueries({ queryKey: ["customers"] });
   };
 
   const handleConfirmVoid = async () => {
     if (!voidingInvoice) return;
+    const trimmedReason = voidReason.trim();
+    if (trimmedReason.length < 5) {
+      toast.error("Masukkan alasan pembatalan (VOID) minimal 5 karakter untuk jejak audit.");
+      return;
+    }
+
     setIsMutating(true);
     try {
-      await apiFetch(`/invoices/${voidingInvoice.id}/void`, { method: "PATCH" });
+      const params = new URLSearchParams({ reason: trimmedReason });
+      await apiFetch(`/invoices/${voidingInvoice.id}/void?${params.toString()}`, {
+        method: "PATCH",
+      });
       toast.success(`Invoice ${voidingInvoice.invoiceNo} berhasil di-VOID.`);
       setVoidingInvoice(null);
+      setVoidReason("");
       refreshAll();
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Gagal melakukan VOID invoice.");
@@ -104,6 +122,32 @@ export default function InvoicesPage() {
       setIsMutating(false);
     }
   };
+
+  if (isAuthLoading) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-16 w-full rounded-2xl" />
+        <Skeleton className="h-64 w-full rounded-2xl" />
+      </div>
+    );
+  }
+
+  if (!canView) {
+    return (
+      <SectionCard>
+        <div className="flex flex-col items-center justify-center py-14 text-center">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
+            <ShieldAlert className="h-6 w-6" />
+          </div>
+          <h2 className="text-base font-bold text-slate-900">Akses Terbatas</h2>
+          <p className="mt-1 max-w-md text-xs leading-relaxed text-slate-500">
+            Role akun Anda tidak memiliki izin <strong>Lihat &amp; Cetak Invoice</strong>.
+            Hubungi Superadmin jika Anda memerlukan akses ke modul Invoice &amp; Piutang.
+          </p>
+        </div>
+      </SectionCard>
+    );
+  }
 
   const summary = res?.summary ?? {
     totalInvoices: 0,
@@ -277,68 +321,106 @@ export default function InvoicesPage() {
           <>
             {/* Mobile Card-List */}
             <div className="divide-y divide-slate-100 md:hidden">
-              {items.map((item) => (
-                <div key={item.id} className="space-y-2.5 p-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="erp-num text-xs font-bold text-slate-900">
-                        {item.invoiceNo}
-                      </p>
-                      <p className="truncate text-sm font-semibold text-slate-800">
-                        {item.customerNameSnapshot}
-                      </p>
-                    </div>
-                    <span
-                      className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold ${
-                        item.isOverdue
-                          ? "bg-rose-50 text-rose-700 ring-1 ring-rose-200"
-                          : STATUS_META[item.paymentStatus].badge
-                      }`}
-                    >
-                      {item.isOverdue
-                        ? `LEWAT ${item.daysOverdue} HR`
-                        : STATUS_META[item.paymentStatus].label}
-                    </span>
-                  </div>
+              {items.map((item) => {
+                const editable =
+                  item.paymentStatus === "unpaid" && item.paidAmount === 0;
+                const canOpenPaymentModal =
+                  item.paymentStatus !== "void" &&
+                  (canManagePayments || canDeletePayments || item.paidAmount > 0);
 
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-500">
-                      Jatuh tempo: {formatDateId(item.dueDate)}
-                    </span>
-                    <span className="erp-num font-bold text-slate-900">
-                      {formatRupiah(item.totalAmount)}
-                    </span>
-                  </div>
-
-                  {item.remainingAmount > 0 && item.paymentStatus !== "void" && (
-                    <p className="erp-num text-[11px] font-semibold text-rose-600">
-                      Sisa piutang: {formatRupiah(item.remainingAmount)}
-                    </p>
-                  )}
-
-                  <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-slate-100 pt-2.5">
-                    <Link
-                      href={`/invoices/${item.id}/print`}
-                      target="_blank"
-                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700"
-                    >
-                      <Printer className="h-3.5 w-3.5 text-blue-600" />
-                      Faktur A4
-                    </Link>
-                    {canManage && item.paymentStatus !== "void" && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setPaymentInvoiceId(item.id)}
-                        className="h-8 gap-1 rounded-lg border-emerald-200 bg-emerald-50/70 text-xs text-emerald-700"
+                return (
+                  <div key={item.id} className="space-y-2.5 p-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="erp-num text-xs font-bold text-slate-900">
+                          {item.invoiceNo}
+                        </p>
+                        <p className="truncate text-sm font-semibold text-slate-800">
+                          {item.customerNameSnapshot}
+                        </p>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                          item.isOverdue
+                            ? "bg-rose-50 text-rose-700 ring-1 ring-rose-200"
+                            : STATUS_META[item.paymentStatus].badge
+                        }`}
                       >
-                        <CreditCard className="h-3.5 w-3.5" />
-                        Bayar
-                      </Button>
+                        {item.isOverdue
+                          ? `LEWAT ${item.daysOverdue} HR`
+                          : STATUS_META[item.paymentStatus].label}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-slate-500">
+                        Jatuh tempo: {formatDateId(item.dueDate)}
+                      </span>
+                      <span className="erp-num font-bold text-slate-900">
+                        {formatRupiah(item.totalAmount)}
+                      </span>
+                    </div>
+
+                    {item.remainingAmount > 0 && item.paymentStatus !== "void" && (
+                      <p className="erp-num text-[11px] font-semibold text-rose-600">
+                        Sisa piutang: {formatRupiah(item.remainingAmount)}
+                      </p>
                     )}
+
+                    <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-slate-100 pt-2.5">
+                      <Link
+                        href={`/invoices/${item.id}/print`}
+                        target="_blank"
+                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700"
+                      >
+                        <Printer className="h-3.5 w-3.5 text-blue-600" />
+                        Faktur A4
+                      </Link>
+                      {canOpenPaymentModal && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setPaymentInvoiceId(item.id)}
+                          className="h-8 gap-1 rounded-lg border-emerald-200 bg-emerald-50/70 text-xs text-emerald-700"
+                        >
+                          <CreditCard className="h-3.5 w-3.5" />
+                          {canManagePayments && item.paymentStatus !== "paid"
+                            ? "Bayar"
+                            : "Riwayat"}
+                        </Button>
+                      )}
+                      {canManage && editable && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setEditingId(item.id);
+                            setFormOpen(true);
+                          }}
+                          className="h-8 rounded-lg px-2 text-slate-700"
+                          aria-label="Edit invoice"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
+                      {canVoid && editable && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setVoidReason("");
+                            setVoidingInvoice(item);
+                          }}
+                          className="h-8 rounded-lg border-rose-200 px-2 text-rose-600"
+                          aria-label="Void invoice"
+                        >
+                          <Ban className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             {/* Tablet, Desktop & TV Table */}
@@ -358,6 +440,10 @@ export default function InvoicesPage() {
                   {items.map((item) => {
                     const editable =
                       item.paymentStatus === "unpaid" && item.paidAmount === 0;
+                    const canOpenPaymentModal =
+                      item.paymentStatus !== "void" &&
+                      (canManagePayments || canDeletePayments || item.paidAmount > 0);
+
                     return (
                       <tr
                         key={item.id}
@@ -412,7 +498,10 @@ export default function InvoicesPage() {
                                 : "text-slate-400"
                             }`}
                           >
-                            Sisa: {formatRupiah(item.paymentStatus === "void" ? 0 : item.remainingAmount)}
+                            Sisa:{" "}
+                            {formatRupiah(
+                              item.paymentStatus === "void" ? 0 : item.remainingAmount
+                            )}
                           </p>
                         </td>
 
@@ -442,7 +531,7 @@ export default function InvoicesPage() {
                               A4
                             </Link>
 
-                            {canManage && item.paymentStatus !== "void" && (
+                            {canOpenPaymentModal && (
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -450,34 +539,40 @@ export default function InvoicesPage() {
                                 className="h-8 gap-1 rounded-lg px-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
                               >
                                 <CreditCard className="h-3.5 w-3.5" />
-                                {item.paymentStatus === "paid" ? "Riwayat" : "Bayar"}
+                                {canManagePayments && item.paymentStatus !== "paid"
+                                  ? "Bayar"
+                                  : "Riwayat"}
                               </Button>
                             )}
 
                             {canManage && editable && (
-                              <>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => {
-                                    setEditingId(item.id);
-                                    setFormOpen(true);
-                                  }}
-                                  className="h-8 rounded-lg px-2 text-slate-700 hover:bg-slate-100"
-                                  aria-label="Edit invoice"
-                                >
-                                  <Pencil className="h-3.5 w-3.5" />
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => setVoidingInvoice(item)}
-                                  className="h-8 rounded-lg px-2 text-rose-600 hover:bg-rose-50"
-                                  aria-label="Void invoice"
-                                >
-                                  <Ban className="h-3.5 w-3.5" />
-                                </Button>
-                              </>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                  setEditingId(item.id);
+                                  setFormOpen(true);
+                                }}
+                                className="h-8 rounded-lg px-2 text-slate-700 hover:bg-slate-100"
+                                aria-label="Edit invoice"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </Button>
+                            )}
+
+                            {canVoid && editable && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                  setVoidReason("");
+                                  setVoidingInvoice(item);
+                                }}
+                                className="h-8 rounded-lg px-2 text-rose-600 hover:bg-rose-50"
+                                aria-label="Void invoice"
+                              >
+                                <Ban className="h-3.5 w-3.5" />
+                              </Button>
                             )}
                           </div>
                         </td>
@@ -524,12 +619,14 @@ export default function InvoicesPage() {
       </SectionCard>
 
       {/* Modals */}
-      <InvoiceFormDialog
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        invoiceId={editingId}
-        onSaved={refreshAll}
-      />
+      {canManage && (
+        <InvoiceFormDialog
+          open={formOpen}
+          onOpenChange={setFormOpen}
+          invoiceId={editingId}
+          onSaved={refreshAll}
+        />
+      )}
 
       <InvoicePaymentDialog
         open={Boolean(paymentInvoiceId)}
@@ -538,10 +635,15 @@ export default function InvoicesPage() {
         onUpdated={refreshAll}
       />
 
-      {/* Dialog Konfirmasi Void */}
+      {/* Dialog Konfirmasi Void dengan Alasan Audit */}
       <Dialog
         open={Boolean(voidingInvoice)}
-        onOpenChange={(open) => !open && setVoidingInvoice(null)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setVoidingInvoice(null);
+            setVoidReason("");
+          }
+        }}
       >
         <DialogContent className="rounded-2xl border-slate-200 bg-white sm:max-w-md">
           <DialogHeader>
@@ -549,23 +651,43 @@ export default function InvoicesPage() {
               Batalkan (VOID) Invoice Ini?
             </DialogTitle>
             <DialogDescription className="text-xs leading-relaxed text-slate-600">
-              Invoice <strong className="erp-num text-slate-900">{voidingInvoice?.invoiceNo}</strong>{" "}
+              Invoice{" "}
+              <strong className="erp-num text-slate-900">
+                {voidingInvoice?.invoiceNo}
+              </strong>{" "}
               akan ditandai <strong>VOID</strong> secara permanen untuk jejak audit, dan
               Surat Jalan (DO) di dalamnya otomatis bisa ditagihkan ulang pada invoice baru.
             </DialogDescription>
           </DialogHeader>
+
+          <div className="space-y-1.5 py-1">
+            <Label htmlFor="void-reason" className="text-xs font-semibold text-slate-700">
+              Alasan Pembatalan / VOID <span className="text-rose-600">*</span>
+            </Label>
+            <Input
+              id="void-reason"
+              value={voidReason}
+              onChange={(e) => setVoidReason(e.target.value)}
+              placeholder="Contoh: Salah nomor PO / revisi harga kontrak"
+              className="h-10 rounded-xl border-slate-300 text-xs"
+            />
+          </div>
+
           <DialogFooter className="gap-2">
             <Button
               type="button"
               variant="outline"
-              onClick={() => setVoidingInvoice(null)}
+              onClick={() => {
+                setVoidingInvoice(null);
+                setVoidReason("");
+              }}
               className="rounded-xl border-slate-300"
             >
               Batal
             </Button>
             <Button
               type="button"
-              disabled={isMutating}
+              disabled={isMutating || voidReason.trim().length < 5}
               onClick={handleConfirmVoid}
               className="rounded-xl bg-rose-600 text-white hover:bg-rose-700"
             >

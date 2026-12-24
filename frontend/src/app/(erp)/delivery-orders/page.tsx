@@ -15,11 +15,13 @@ import {
   Plus,
   Printer,
   Search,
+  ShieldAlert,
   Truck,
   X,
 } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { formatDateId, formatLiter, formatNumber } from "@/lib/format";
+import { hasPermission } from "@/lib/permissions";
 import type { AuthUser } from "@/types/api";
 import type {
   DeliveryOrderItem,
@@ -74,18 +76,14 @@ export default function DeliveryOrdersPage() {
   const [receiverNameInput, setReceiverNameInput] = useState("");
   const [isMutating, setIsMutating] = useState(false);
 
-  const { data: currentUser } = useQuery({
+  const { data: currentUser, isLoading: isAuthLoading } = useQuery({
     queryKey: ["auth-me"],
     queryFn: () => apiFetch<AuthUser>("/auth/me"),
   });
 
-  const canCreateEdit =
-    currentUser?.role === "superadmin" ||
-    currentUser?.role === "admin" ||
-    currentUser?.role === "operasional";
-  const canChangeStatus = canCreateEdit || currentUser?.role === "finance";
-  const canArchive =
-    currentUser?.role === "superadmin" || currentUser?.role === "admin";
+  const canView = hasPermission(currentUser, "delivery_orders.view");
+  const canManage = hasPermission(currentUser, "delivery_orders.manage");
+  const canCancel = hasPermission(currentUser, "delivery_orders.cancel");
 
   const { data: res, isLoading } = useQuery({
     queryKey: [
@@ -104,23 +102,38 @@ export default function DeliveryOrdersPage() {
       if (monthFilter) params.set("month", monthFilter);
       return apiFetch<DeliveryOrderListResponse>(`/delivery-orders?${params.toString()}`);
     },
+    enabled: canView,
   });
 
   const refreshAll = () => {
     queryClient.invalidateQueries({ queryKey: ["delivery-orders"] });
+    queryClient.invalidateQueries({ queryKey: ["delivery-order-form-options"] });
+    queryClient.invalidateQueries({ queryKey: ["invoice-form-options"] });
     queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     queryClient.invalidateQueries({ queryKey: ["fleet"] });
     queryClient.invalidateQueries({ queryKey: ["customers"] });
+  };
+
+  const openDeliveredModal = (item: DeliveryOrderItem) => {
+    const today = todayIso();
+    const defaultDate =
+      item.receivedDate ?? (today < item.sentDate ? item.sentDate : today);
+    setDeliveringDo(item);
+    setReceivedDateInput(defaultDate);
+    setReceiverNameInput(item.receiverName ?? "");
   };
 
   const handleStatusSelect = async (
     item: DeliveryOrderItem,
     nextStatus: DeliveryOrderStatus
   ) => {
+    if (nextStatus === "cancelled" && !canCancel) {
+      toast.error("Anda tidak memiliki izin untuk membatalkan Delivery Order.");
+      return;
+    }
+
     if (nextStatus === "delivered") {
-      setDeliveringDo(item);
-      setReceivedDateInput(item.receivedDate ?? todayIso());
-      setReceiverNameInput(item.receiverName ?? "");
+      openDeliveredModal(item);
       return;
     }
 
@@ -139,6 +152,12 @@ export default function DeliveryOrdersPage() {
   const handleConfirmDelivered = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!deliveringDo) return;
+
+    if (receivedDateInput && receivedDateInput < deliveringDo.sentDate) {
+      toast.error("Tanggal terima tidak boleh lebih awal dari tanggal kirim DO.");
+      return;
+    }
+
     setIsMutating(true);
     try {
       await apiFetch(`/delivery-orders/${deliveringDo.id}/status`, {
@@ -174,6 +193,32 @@ export default function DeliveryOrdersPage() {
     }
   };
 
+  if (isAuthLoading) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-16 w-full rounded-2xl" />
+        <Skeleton className="h-64 w-full rounded-2xl" />
+      </div>
+    );
+  }
+
+  if (!canView) {
+    return (
+      <SectionCard>
+        <div className="flex flex-col items-center justify-center py-14 text-center">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
+            <ShieldAlert className="h-6 w-6" />
+          </div>
+          <h2 className="text-base font-bold text-slate-900">Akses Terbatas</h2>
+          <p className="mt-1 max-w-md text-xs leading-relaxed text-slate-500">
+            Role akun Anda tidak memiliki izin <strong>Lihat &amp; Cetak DO</strong>.
+            Hubungi Superadmin jika Anda memerlukan akses ke modul Delivery Order.
+          </p>
+        </div>
+      </SectionCard>
+    );
+  }
+
   const summary = res?.summary ?? {
     total: 0,
     dispatched: 0,
@@ -194,7 +239,7 @@ export default function DeliveryOrdersPage() {
         title="Delivery Order (Surat Jalan)"
         subtitle="Kendali pengiriman armada tangki BBM, pencatatan tera & segel atas/bawah, serta cetakan Lembar Putih (Tunai) & Lembar Merah (Tempo)"
         actions={
-          canCreateEdit && (
+          canManage && (
             <Button
               onClick={() => {
                 setEditingDo(null);
@@ -368,6 +413,7 @@ export default function DeliveryOrdersPage() {
               {items.map((item) => {
                 const isTempo = item.paymentType === "TEMPO";
                 const editable = item.status === "draft" || item.status === "dispatched";
+                const archivable = item.status !== "delivered";
                 return (
                   <div key={item.id} className="space-y-2.5 p-4">
                     <div className="flex items-start justify-between gap-2">
@@ -427,7 +473,18 @@ export default function DeliveryOrdersPage() {
                         <Printer className="h-3.5 w-3.5" />
                         Cetak A4
                       </Link>
-                      {canCreateEdit && editable && (
+                      {canManage && item.status === "dispatched" && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => openDeliveredModal(item)}
+                          className="h-8 gap-1 rounded-lg border-emerald-200 bg-emerald-50/70 text-xs text-emerald-700"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Diterima
+                        </Button>
+                      )}
+                      {canManage && editable && (
                         <Button
                           variant="outline"
                           size="sm"
@@ -439,6 +496,17 @@ export default function DeliveryOrdersPage() {
                         >
                           <Pencil className="h-3.5 w-3.5" />
                           Edit
+                        </Button>
+                      )}
+                      {canCancel && archivable && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setArchivingDo(item)}
+                          className="h-8 rounded-lg border-rose-200 px-2 text-rose-600"
+                          aria-label="Arsipkan DO"
+                        >
+                          <Archive className="h-3.5 w-3.5" />
                         </Button>
                       )}
                     </div>
@@ -466,6 +534,8 @@ export default function DeliveryOrdersPage() {
                     const editable =
                       item.status === "draft" || item.status === "dispatched";
                     const archivable = item.status !== "delivered";
+                    const canEditStatusSelect =
+                      canManage && (item.status !== "cancelled" || canCancel);
                     const sealsText = [item.topSeal, item.bottomSeal]
                       .filter(Boolean)
                       .join(" / ");
@@ -528,7 +598,7 @@ export default function DeliveryOrdersPage() {
                               {isTempo ? "TEMPO" : "TUNAI"}
                             </span>
 
-                            {canChangeStatus ? (
+                            {canEditStatusSelect ? (
                               <select
                                 value={item.status}
                                 onChange={(e) =>
@@ -543,7 +613,9 @@ export default function DeliveryOrdersPage() {
                                 <option value="draft">DRAFT</option>
                                 <option value="dispatched">DIKIRIM</option>
                                 <option value="delivered">DITERIMA</option>
-                                <option value="cancelled">DIBATALKAN</option>
+                                {(canCancel || item.status === "cancelled") && (
+                                  <option value="cancelled">DIBATALKAN</option>
+                                )}
                               </select>
                             ) : (
                               <span
@@ -575,7 +647,7 @@ export default function DeliveryOrdersPage() {
                               A4
                             </Link>
 
-                            {canCreateEdit && editable && (
+                            {canManage && editable && (
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -590,7 +662,7 @@ export default function DeliveryOrdersPage() {
                               </Button>
                             )}
 
-                            {canArchive && archivable && (
+                            {canCancel && archivable && (
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -646,12 +718,14 @@ export default function DeliveryOrdersPage() {
       </SectionCard>
 
       {/* Modal Tambah / Edit DO */}
-      <DeliveryOrderFormDialog
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        deliveryOrder={editingDo}
-        onSaved={refreshAll}
-      />
+      {canManage && (
+        <DeliveryOrderFormDialog
+          open={formOpen}
+          onOpenChange={setFormOpen}
+          deliveryOrder={editingDo}
+          onSaved={refreshAll}
+        />
+      )}
 
       {/* Modal Konfirmasi Penerimaan (Serah Terima Bongkar) */}
       <Dialog
@@ -679,6 +753,7 @@ export default function DeliveryOrdersPage() {
               <Input
                 id="rec-date"
                 type="date"
+                min={deliveringDo?.sentDate}
                 value={receivedDateInput}
                 onChange={(e) => setReceivedDateInput(e.target.value)}
                 required
