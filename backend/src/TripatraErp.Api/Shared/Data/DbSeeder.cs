@@ -94,5 +94,6 @@ public static class DbSeeder
         }
 
         await db.SaveChangesAsync(ct);
+        await RbacSeeder.SeedAsync(db, ct);
     }
 }

@@ -6,6 +6,8 @@ using Microsoft.EntityFrameworkCore;
 using TripatraErp.Api.Modules.Auth.Dtos;
 using TripatraErp.Api.Modules.Auth.Services;
 using TripatraErp.Api.Shared.Data;
+using TripatraErp.Api.Shared.Security;
+using TripatraErp.Api.Shared.Services;
 
 namespace TripatraErp.Api.Modules.Auth.Controllers;
 
@@ -14,6 +16,7 @@ namespace TripatraErp.Api.Modules.Auth.Controllers;
 public sealed class AuthController(
     AppDbContext db,
     JwtTokenService jwtTokenService,
+    AuditLogService auditLog,
     IWebHostEnvironment env) : ControllerBase
 {
     public const string CookieName = "tripatra_token";
@@ -27,6 +30,17 @@ public sealed class AuthController(
 
         if (user is null || !user.IsActive || !BCrypt.Net.BCrypt.Verify(req.Password, user.PasswordHash))
         {
+            await auditLog.RecordAsync(
+                module: "Auth",
+                action: "LOGIN_FAILED",
+                entityName: "User",
+                entityReference: normalizedEmail,
+                reason: user is { IsActive: false } ? "Akun nonaktif mencoba login" : "Kredensial tidak valid",
+                actorNameOverride: user?.Name ?? "Anonymous",
+                actorEmailOverride: normalizedEmail,
+                actorRoleOverride: user?.Role ?? "anonymous",
+                ct: ct);
+
             return Unauthorized(new { message = "Email atau password salah, atau akun tidak aktif." });
         }
 
@@ -41,7 +55,20 @@ public sealed class AuthController(
             Path = "/"
         });
 
-        return Ok(new AuthUserDto(user.Id, user.Name, user.Email, user.Role));
+        await auditLog.RecordAsync(
+            module: "Auth",
+            action: "LOGIN_SUCCESS",
+            entityName: "User",
+            entityId: user.Id.ToString(),
+            entityReference: user.Email,
+            actorUserIdOverride: user.Id,
+            actorNameOverride: user.Name,
+            actorEmailOverride: user.Email,
+            actorRoleOverride: user.Role,
+            ct: ct);
+
+        var permissions = await LoadPermissionsAsync(user.Role, ct);
+        return Ok(new AuthUserDto(user.Id, user.Name, user.Email, user.Role, permissions));
     }
 
     [Authorize]
@@ -55,10 +82,13 @@ public sealed class AuthController(
         var user = await db.Users
             .AsNoTracking()
             .Where(u => u.Id == userId && u.IsActive)
-            .Select(u => new AuthUserDto(u.Id, u.Name, u.Email, u.Role))
+            .Select(u => new { u.Id, u.Name, u.Email, u.Role })
             .FirstOrDefaultAsync(ct);
 
-        return user is null ? Unauthorized() : Ok(user);
+        if (user is null) return Unauthorized();
+
+        var permissions = await LoadPermissionsAsync(user.Role, ct);
+        return Ok(new AuthUserDto(user.Id, user.Name, user.Email, user.Role, permissions));
     }
 
     [HttpPost("logout")]
@@ -66,5 +96,17 @@ public sealed class AuthController(
     {
         Response.Cookies.Delete(CookieName, new CookieOptions { Path = "/" });
         return NoContent();
+    }
+
+    private async Task<IReadOnlyList<string>> LoadPermissionsAsync(string roleCode, CancellationToken ct)
+    {
+        if (roleCode == "superadmin")
+            return PermissionCatalog.All.Select(p => p.Code).ToList();
+
+        return await db.RolePermissions.AsNoTracking()
+            .Where(rp => rp.Role.Code == roleCode)
+            .Select(rp => rp.Permission.Code)
+            .OrderBy(c => c)
+            .ToListAsync(ct);
     }
 }

@@ -9,6 +9,7 @@ import {
   Building2,
   Calendar,
   ChevronRight,
+  FileSpreadsheet,
   FileText,
   Flame,
   Landmark,
@@ -27,6 +28,7 @@ import {
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { formatTodayId, getCompanyInitials } from "@/lib/format";
+import { hasAnyPermission, hasPermission } from "@/lib/permissions";
 import type { AuthUser, CompanyBranding } from "@/types/api";
 import { Button } from "@/components/ui/button";
 import {
@@ -54,7 +56,7 @@ interface NavItem {
   label: string;
   href: string;
   icon: LucideIcon;
-  roles: AuthUser["role"][];
+  permissions: string[];
   ready: boolean;
 }
 
@@ -71,7 +73,7 @@ const NAV_GROUPS: NavGroup[] = [
         label: "Executive Dashboard",
         href: "/dashboard",
         icon: LayoutDashboard,
-        roles: ["superadmin", "admin", "finance", "operasional", "viewer"],
+        permissions: ["dashboard.view"],
         ready: true,
       },
     ],
@@ -83,21 +85,33 @@ const NAV_GROUPS: NavGroup[] = [
         label: "Penawaran Harga",
         href: "/quotations",
         icon: FileText,
-        roles: ["superadmin", "admin", "finance", "viewer"],
+        permissions: ["quotations.view"],
         ready: true,
       },
       {
         label: "Delivery Order",
         href: "/delivery-orders",
         icon: Truck,
-        roles: ["superadmin", "admin", "operasional", "finance", "viewer"],
+        permissions: ["delivery_orders.view"],
         ready: true,
       },
       {
         label: "Invoice & Piutang",
         href: "/invoices",
         icon: Receipt,
-        roles: ["superadmin", "admin", "finance", "viewer"],
+        permissions: ["billing.invoices.view"],
+        ready: true,
+      },
+      {
+        label: "Laporan & Export",
+        href: "/reports",
+        icon: FileSpreadsheet,
+        permissions: [
+          "reports.sales.view",
+          "reports.cashflow.view",
+          "reports.ar_aging.view",
+          "reports.operations.view",
+        ],
         ready: true,
       },
     ],
@@ -109,28 +123,28 @@ const NAV_GROUPS: NavGroup[] = [
         label: "Customer",
         href: "/customers",
         icon: Building2,
-        roles: ["superadmin", "admin", "finance", "operasional"],
+        permissions: ["master.customers.view"],
         ready: true,
       },
       {
         label: "Produk & Harga BBM",
         href: "/products",
         icon: Flame,
-        roles: ["superadmin", "admin", "finance"],
+        permissions: ["master.products.view"],
         ready: true,
       },
       {
         label: "Armada & Supir",
         href: "/fleet",
         icon: Users,
-        roles: ["superadmin", "admin", "operasional"],
+        permissions: ["master.fleet.view"],
         ready: true,
       },
       {
         label: "Rekening Bank",
         href: "/bank-accounts",
         icon: Landmark,
-        roles: ["superadmin", "admin", "finance"],
+        permissions: ["master.banks.view"],
         ready: true,
       },
     ],
@@ -142,15 +156,15 @@ const NAV_GROUPS: NavGroup[] = [
         label: "Profil Perusahaan",
         href: "/settings",
         icon: Settings,
-        roles: ["superadmin"],
+        permissions: ["master.company.manage"],
         ready: true,
       },
       {
         label: "Manajemen User",
         href: "/users",
         icon: Shield,
-        roles: ["superadmin"],
-        ready: false,
+        permissions: ["governance.users.view", "governance.audit.view"],
+        ready: true,
       },
     ],
   },
@@ -165,8 +179,9 @@ const BREADCRUMB_MAP: Record<string, string> = {
   "/quotations": "Operasional / Penawaran Harga",
   "/delivery-orders": "Operasional / Delivery Order",
   "/invoices": "Operasional / Invoice & Piutang",
+  "/reports": "Operasional / Laporan & Export",
   "/settings": "Administrasi / Profil Perusahaan",
-
+  "/users": "Administrasi / Manajemen User & RBAC",
 };
 
 function SidebarContent({
@@ -198,11 +213,11 @@ function SidebarContent({
           className="flex min-w-0 items-center gap-3"
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
+          <img
             src="/images/logo-icon.png"
             alt="Logo PT. Tripatra Energi Sanjaya"
             className="h-9 w-9 shrink-0 object-contain"
-            />
+          />
 
           {!collapsed && (
             <div className="min-w-0 leading-tight">
@@ -217,10 +232,12 @@ function SidebarContent({
         </Link>
       </div>
 
-      {/* Navigasi */}
+      {/* Navigasi Berbasis Permission RBAC */}
       <nav className="erp-scroll flex-1 space-y-5 overflow-y-auto px-3 py-4">
         {NAV_GROUPS.map((group) => {
-          const visible = group.items.filter((item) => item.roles.includes(user.role));
+          const visible = group.items.filter((item) =>
+            hasAnyPermission(user, item.permissions)
+          );
           if (visible.length === 0) return null;
 
           return (
@@ -439,6 +456,29 @@ export function ErpShell({ children }: { children: ReactNode }) {
     Object.entries(BREADCRUMB_MAP).find(([prefix]) => pathname.startsWith(prefix))?.[1] ??
     "Executive Dashboard";
 
+  const quickActions = [
+    {
+      label: "Customer Baru",
+      href: "/customers",
+      allowed: hasPermission(user, "master.customers.manage"),
+    },
+    {
+      label: "Penawaran Harga (SPH)",
+      href: "/quotations",
+      allowed: hasPermission(user, "quotations.manage"),
+    },
+    {
+      label: "Delivery Order (DO)",
+      href: "/delivery-orders",
+      allowed: hasPermission(user, "delivery_orders.manage"),
+    },
+    {
+      label: "Invoice Tagihan",
+      href: "/invoices",
+      allowed: hasPermission(user, "billing.invoices.manage"),
+    },
+  ].filter((a) => a.allowed);
+
   return (
     <div className="flex min-h-screen bg-[#F8FAFC]">
       {/* Desktop & TV Collapsible Clean White Sidebar */}
@@ -521,33 +561,31 @@ export function ErpShell({ children }: { children: ReactNode }) {
               {formatTodayId()}
             </span>
 
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                type="button"
-                className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-xs font-semibold text-white shadow-xs transition hover:bg-slate-800 3xl:h-10 3xl:px-4 3xl:text-sm"
-              >
-                <Plus className="h-4 w-4" />
-                <span className="hidden sm:inline">Buat Baru</span>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56 rounded-xl">
-                <p className="px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Aksi Cepat (Aktif di Fase 3–4)
-                </p>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => router.push("/customers")}>
-                  Customer Baru
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => router.push("/quotations")}>
-                  Penawaran Harga (SPH)
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => router.push("/delivery-orders")}>
-                  Delivery Order (DO)
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => router.push("/invoices")}>
-                  Invoice Tagihan
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            {quickActions.length > 0 && (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  type="button"
+                  className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-xs font-semibold text-white shadow-xs transition hover:bg-slate-800 3xl:h-10 3xl:px-4 3xl:text-sm"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span className="hidden sm:inline">Buat Baru</span>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56 rounded-xl">
+                  <p className="px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    Aksi Cepat
+                  </p>
+                  <DropdownMenuSeparator />
+                  {quickActions.map((action) => (
+                    <DropdownMenuItem
+                      key={action.href}
+                      onClick={() => router.push(action.href)}
+                    >
+                      {action.label}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
           </div>
         </header>
 
