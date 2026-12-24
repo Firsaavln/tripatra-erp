@@ -125,14 +125,14 @@ const NAV_GROUPS: NavGroup[] = [
         href: "/fleet",
         icon: Users,
         roles: ["superadmin", "admin", "operasional"],
-        ready: false,
+        ready: true,
       },
       {
         label: "Rekening Bank",
         href: "/bank-accounts",
         icon: Landmark,
         roles: ["superadmin", "admin", "finance"],
-        ready: false,
+        ready: true,
       },
     ],
   },
@@ -144,7 +144,7 @@ const NAV_GROUPS: NavGroup[] = [
         href: "/settings",
         icon: Settings,
         roles: ["superadmin"],
-        ready: false,
+        ready: true,
       },
       {
         label: "Manajemen User",
@@ -166,6 +166,8 @@ const BREADCRUMB_MAP: Record<string, string> = {
   "/quotations": "Operasional / Penawaran Harga",
   "/delivery-orders": "Operasional / Delivery Order",
   "/invoices": "Operasional / Invoice & Piutang",
+  "/settings": "Administrasi / Profil Perusahaan",
+
 };
 
 function SidebarContent({

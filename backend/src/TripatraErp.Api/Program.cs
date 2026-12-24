@@ -34,6 +34,10 @@ builder.Services.AddScoped<InvoiceCalculationService>();
 builder.Services.AddScoped<DashboardService>();
 builder.Services.AddScoped<CustomerService>();
 builder.Services.AddScoped<ProductService>();
+builder.Services.AddScoped<FleetService>();
+builder.Services.AddScoped<BankAccountService>();
+builder.Services.AddScoped<CompanySettingService>();
+
 
 
 
