@@ -49,6 +49,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { tr } from "zod/v4/locales";
 
 interface NavItem {
   label: string;
@@ -110,28 +111,28 @@ const NAV_GROUPS: NavGroup[] = [
         href: "/customers",
         icon: Building2,
         roles: ["superadmin", "admin", "finance", "operasional"],
-        ready: false,
+        ready: true,
       },
       {
         label: "Produk & Harga BBM",
         href: "/products",
         icon: Flame,
         roles: ["superadmin", "admin", "finance"],
-        ready: false,
+        ready: true,
       },
       {
         label: "Armada & Supir",
         href: "/fleet",
         icon: Users,
         roles: ["superadmin", "admin", "operasional"],
-        ready: false,
+        ready: true,
       },
       {
         label: "Rekening Bank",
         href: "/bank-accounts",
         icon: Landmark,
         roles: ["superadmin", "admin", "finance"],
-        ready: false,
+        ready: true,
       },
     ],
   },
@@ -143,7 +144,7 @@ const NAV_GROUPS: NavGroup[] = [
         href: "/settings",
         icon: Settings,
         roles: ["superadmin"],
-        ready: false,
+        ready: true,
       },
       {
         label: "Manajemen User",
@@ -165,6 +166,8 @@ const BREADCRUMB_MAP: Record<string, string> = {
   "/quotations": "Operasional / Penawaran Harga",
   "/delivery-orders": "Operasional / Delivery Order",
   "/invoices": "Operasional / Invoice & Piutang",
+  "/settings": "Administrasi / Profil Perusahaan",
+
 };
 
 function SidebarContent({
@@ -528,7 +531,9 @@ export function ErpShell({ children }: { children: ReactNode }) {
                   Aksi Cepat (Aktif di Fase 3–4)
                 </p>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem disabled>Customer Baru</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => router.push("/customers")}>
+                 Customer Baru
+                </DropdownMenuItem>
                 <DropdownMenuItem disabled>Penawaran Harga (SPH)</DropdownMenuItem>
                 <DropdownMenuItem disabled>Delivery Order (DO)</DropdownMenuItem>
                 <DropdownMenuItem disabled>Invoice Tagihan</DropdownMenuItem>
