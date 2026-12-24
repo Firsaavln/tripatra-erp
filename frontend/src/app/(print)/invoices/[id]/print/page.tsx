@@ -22,6 +22,7 @@ export default function InvoicePrintPage() {
 
   const [showWatermark, setShowWatermark] = useState(true);
   const [showSignatureStamp, setShowSignatureStamp] = useState(true);
+  const [showStatusStamp, setShowStatusStamp] = useState(true);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["invoice-print", id],
@@ -68,6 +69,8 @@ export default function InvoicePrintPage() {
   const { invoice, company, bankAccounts } = data;
   const isPaid = invoice.paymentStatus === "paid";
   const isVoid = invoice.paymentStatus === "void";
+  const hasRemaining = !isVoid && invoice.remainingAmount > 0;
+  const isPartial = hasRemaining && invoice.paidAmount > 0;
 
   return (
     <div className="min-h-screen bg-slate-200/70 py-6 print:min-h-0 print:bg-white print:py-0">
@@ -81,7 +84,7 @@ export default function InvoicePrintPage() {
           Kembali
         </Link>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700">
             <input
               type="checkbox"
@@ -90,6 +93,16 @@ export default function InvoicePrintPage() {
               className="h-3.5 w-3.5 rounded accent-slate-900"
             />
             Watermark
+          </label>
+
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700">
+            <input
+              type="checkbox"
+              checked={showStatusStamp}
+              onChange={(e) => setShowStatusStamp(e.target.checked)}
+              className="h-3.5 w-3.5 rounded accent-slate-900"
+            />
+            Cap Status
           </label>
 
           <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700">
@@ -125,24 +138,6 @@ export default function InvoicePrintPage() {
               alt=""
               className="w-[165mm] max-w-[90%] object-contain opacity-[0.085]"
             />
-          </div>
-        )}
-
-        {/* STEMPEL STATUS OTOMATIS (LUNAS / VOID) */}
-        {(isPaid || isVoid) && (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute top-[118mm] right-[24mm] z-20 -rotate-12 select-none"
-          >
-            <div
-              className={`rounded-xl border-4 px-5 py-1.5 text-2xl font-black tracking-[0.22em] opacity-80 ${
-                isPaid
-                  ? "border-emerald-600 text-emerald-600"
-                  : "border-rose-600 text-rose-600"
-              }`}
-            >
-              {isPaid ? "LUNAS" : "VOID"}
-            </div>
           </div>
         )}
 
@@ -246,6 +241,21 @@ export default function InvoicePrintPage() {
                       {invoice.paymentMethod}
                     </td>
                   </tr>
+                  <tr>
+                    <td className="py-0.5 text-slate-600">Status</td>
+                    <td className="py-0.5">:</td>
+                    <td className="py-0.5">
+                      {isPaid ? (
+                        <span className="font-extrabold text-emerald-700">LUNAS</span>
+                      ) : isVoid ? (
+                        <span className="font-extrabold text-slate-500">VOID / BATAL</span>
+                      ) : (
+                        <span className="font-extrabold text-rose-700">
+                          BELUM LUNAS{isPartial ? " (CICILAN)" : ""}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
                 </tbody>
               </table>
             </div>
@@ -318,14 +328,58 @@ export default function InvoicePrintPage() {
                 <tr className="border-t-2 border-slate-900 bg-slate-900 text-white">
                   <td
                     colSpan={4}
-                    className="border-r border-slate-700 px-3 py-2.5 text-right text-xs font-extrabold uppercase tracking-wider"
+                    className="border-r border-slate-700 px-3 py-2 text-right text-xs font-extrabold uppercase tracking-wider"
                   >
                     Grand Total Tagihan
                   </td>
-                  <td className="erp-num px-3 py-2.5 text-right text-sm font-black">
+                  <td className="erp-num px-3 py-2 text-right text-sm font-black">
                     {formatRupiah(invoice.totalAmount)}
                   </td>
                 </tr>
+
+                {/* RINCIAN PEMBAYARAN & SISA TAGIHAN (jika masih ada sisa) */}
+                {hasRemaining && (
+                  <>
+                    <tr className="border-t border-slate-200 bg-white">
+                      <td
+                        colSpan={4}
+                        className="border-r border-slate-200 px-3 py-1.5 text-right font-semibold text-emerald-700"
+                      >
+                        Telah Dibayar ({invoice.payments.length} transaksi)
+                      </td>
+                      <td className="erp-num px-3 py-1.5 text-right font-bold text-emerald-700">
+                        {invoice.paidAmount > 0
+                          ? `- ${formatRupiah(invoice.paidAmount)}`
+                          : formatRupiah(0)}
+                      </td>
+                    </tr>
+                    <tr className="border-t-2 border-rose-300 bg-rose-50/90">
+                      <td
+                        colSpan={4}
+                        className="border-r border-rose-200 px-3 py-2 text-right text-xs font-extrabold uppercase tracking-wider text-rose-800"
+                      >
+                        Sisa Tagihan (Masih Harus Dibayar)
+                      </td>
+                      <td className="erp-num px-3 py-2 text-right text-sm font-black text-rose-800">
+                        {formatRupiah(invoice.remainingAmount)}
+                      </td>
+                    </tr>
+                  </>
+                )}
+
+                {isPaid && (
+                  <tr className="border-t border-emerald-200 bg-emerald-50/90">
+                    <td
+                      colSpan={4}
+                      className="border-r border-emerald-200 px-3 py-1.5 text-right text-xs font-extrabold uppercase tracking-wider text-emerald-800"
+                    >
+                      Status Pelunasan (Terbayar Penuh)
+                    </td>
+                    <td className="erp-num px-3 py-1.5 text-right text-xs font-black text-emerald-800">
+                      SISA Rp 0 (LUNAS)
+                    </td>
+                  </tr>
+                )}
               </tfoot>
             </table>
           </div>
@@ -333,12 +387,93 @@ export default function InvoicePrintPage() {
           {/* KOTAK TERBILANG OTOMATIS */}
           <div className="mt-4 rounded-xl border border-blue-200/90 bg-blue-50/55 px-4 py-2.5">
             <p className="text-[10px] font-bold uppercase tracking-wider text-blue-800">
-              Terbilang:
+              Terbilang Total Tagihan:
             </p>
             <p className="mt-0.5 text-[12px] font-bold italic text-slate-900">
               # {capitalizeWords(invoice.amountInWords)} #
             </p>
           </div>
+
+          {/* KETERANGAN MASIH SISA TAGIHAN (khusus status Belum Lunas / Cicilan) */}
+          {hasRemaining && (
+            <div className="mt-3.5 rounded-xl border border-rose-300/90 bg-rose-50/65 px-4 py-3 text-[11px] text-rose-950">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-extrabold uppercase tracking-wider text-rose-800">
+                  Keterangan Pembayaran: Tagihan Belum Lunas
+                </p>
+                {invoice.isOverdue && (
+                  <span className="erp-num rounded bg-rose-700 px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-wider text-white">
+                    Lewat Jatuh Tempo {invoice.daysOverdue} Hari
+                  </span>
+                )}
+              </div>
+
+              <p className="mt-1 leading-relaxed text-slate-800">
+                {isPartial ? (
+                  <>
+                    Dari total tagihan sebesar{" "}
+                    <strong className="erp-num text-slate-900">
+                      {formatRupiah(invoice.totalAmount)}
+                    </strong>
+                    , telah diterima pembayaran sebagian sebesar{" "}
+                    <strong className="erp-num text-emerald-700">
+                      {formatRupiah(invoice.paidAmount)}
+                    </strong>
+                    .{" "}
+                    <strong className="text-rose-800">
+                      Masih terdapat sisa tagihan sebesar{" "}
+                      <span className="erp-num underline decoration-rose-400 underline-offset-2">
+                        {formatRupiah(invoice.remainingAmount)}
+                      </span>
+                    </strong>{" "}
+                    yang mohon dilunasi paling lambat tanggal{" "}
+                    <strong className="erp-num text-slate-900">
+                      {formatDateId(invoice.dueDate)}
+                    </strong>
+                    .
+                  </>
+                ) : (
+                  <>
+                    Tagihan ini belum menerima pembayaran.{" "}
+                    <strong className="text-rose-800">
+                      Masih terdapat sisa tagihan penuh sebesar{" "}
+                      <span className="erp-num underline decoration-rose-400 underline-offset-2">
+                        {formatRupiah(invoice.remainingAmount)}
+                      </span>
+                    </strong>{" "}
+                    dengan batas jatuh tempo tanggal{" "}
+                    <strong className="erp-num text-slate-900">
+                      {formatDateId(invoice.dueDate)}
+                    </strong>
+                    .
+                  </>
+                )}
+              </p>
+
+              {/* Ringkasan Cicilan Masuk jika sudah pernah dibayar sebagian */}
+              {invoice.payments.length > 0 && (
+                <div className="mt-2 border-t border-rose-200/80 pt-2">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                    Rincian Pembayaran Masuk Sebelumnya:
+                  </p>
+                  <ul className="mt-1 space-y-0.5 text-[10.5px] text-slate-700">
+                    {invoice.payments.map((p) => (
+                      <li key={p.id} className="erp-num flex justify-between gap-3">
+                        <span>
+                          &bull; {formatDateId(p.paymentDate)}
+                          {p.bankName ? ` (${p.bankName})` : " (Tunai)"}
+                          {p.referenceNo ? ` · Ref: ${p.referenceNo}` : ""}
+                        </span>
+                        <strong className="text-emerald-700">
+                          {formatRupiah(p.amount)}
+                        </strong>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* REKENING PEMBAYARAN RESMI */}
           {bankAccounts.length > 0 && (
@@ -367,9 +502,9 @@ export default function InvoicePrintPage() {
             </p>
           )}
 
-          {/* BLOK TANDA TANGAN & CAP PERUSAHAAN */}
-          <div className="mt-7 flex items-end justify-between gap-6 break-inside-avoid">
-            <div className="max-w-xs text-[10.5px] text-slate-500">
+          {/* BLOK KETENTUAN, CAP STATUS (BELUM LUNAS / LUNAS / VOID) & TANDA TANGAN */}
+          <div className="mt-7 flex flex-wrap items-end justify-between gap-4 break-inside-avoid">
+            <div className="max-w-[66mm] text-[10.5px] text-slate-500">
               <p className="font-semibold text-slate-700">Ketentuan Pembayaran:</p>
               <p className="mt-0.5">
                 Pembayaran dianggap sah apabila dana telah efektif diterima di rekening resmi{" "}
@@ -378,7 +513,37 @@ export default function InvoicePrintPage() {
               </p>
             </div>
 
-            <div className="w-[66mm] text-center">
+            {/* CAP STATUS OTOMATIS (tidak pernah menimpa angka tabel) */}
+            {showStatusStamp && (
+              <div className="flex shrink-0 items-center justify-center self-center px-1">
+                {isPaid ? (
+                  <div className="-rotate-12 rounded-xl border-[3.5px] border-emerald-600 px-4 py-1.5 text-center text-emerald-700 opacity-90 select-none">
+                    <p className="text-lg font-black tracking-[0.2em]">LUNAS</p>
+                    <p className="text-[8.5px] font-bold uppercase tracking-wider">
+                      Terbayar Penuh
+                    </p>
+                  </div>
+                ) : isVoid ? (
+                  <div className="-rotate-12 rounded-xl border-[3.5px] border-slate-500 px-4 py-1.5 text-center text-slate-600 opacity-85 select-none">
+                    <p className="text-lg font-black tracking-[0.22em]">VOID</p>
+                    <p className="text-[8.5px] font-bold uppercase tracking-wider">
+                      Dibatalkan
+                    </p>
+                  </div>
+                ) : (
+                  <div className="-rotate-12 rounded-xl border-[3.5px] border-rose-600 bg-rose-50/35 px-3.5 py-1.5 text-center text-rose-700 opacity-95 select-none">
+                    <p className="text-base font-black tracking-[0.14em] whitespace-nowrap">
+                      BELUM LUNAS
+                    </p>
+                    <p className="erp-num border-t border-rose-300/90 pt-0.5 text-[9px] font-extrabold tracking-wide whitespace-nowrap">
+                      SISA: {formatRupiah(invoice.remainingAmount)}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="w-[62mm] text-center">
               <p className="text-[11px] text-slate-700">
                 {company.city}, {formatDateId(invoice.invoiceDate)}
               </p>
