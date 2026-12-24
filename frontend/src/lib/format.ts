@@ -8,16 +8,68 @@ const numberFmt = new Intl.NumberFormat("id-ID", {
   maximumFractionDigits: 2,
 });
 
-export function formatRupiah(value: number): string {
-  return rupiahFmt.format(value);
+const dateShortFmt = new Intl.DateTimeFormat("id-ID", {
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+});
+
+const dateLongFmt = new Intl.DateTimeFormat("id-ID", {
+  day: "2-digit",
+  month: "long",
+  year: "numeric",
+});
+
+function parseLocalDate(input: string | Date | null | undefined): Date | null {
+  if (!input) return null;
+
+  if (input instanceof Date) {
+    return Number.isNaN(input.getTime()) ? null : input;
+  }
+
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+
+  // Tangani YYYY-MM-DD (atau prefix dari ISO timestamp) secara lokal agar tidak bergeser hari akibat UTC
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(trimmed);
+  if (match) {
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const localDate = new Date(year, month - 1, day);
+    return Number.isNaN(localDate.getTime()) ? null : localDate;
+  }
+
+  const fallback = new Date(trimmed);
+  return Number.isNaN(fallback.getTime()) ? null : fallback;
 }
 
-export function formatNumber(value: number): string {
-  return numberFmt.format(value);
+export function formatRupiah(value: number | null | undefined): string {
+  return rupiahFmt.format(value ?? 0);
 }
 
-export function formatLiter(value: number): string {
-  return `${numberFmt.format(value)} L`;
+export function formatNumber(value: number | null | undefined): string {
+  return numberFmt.format(value ?? 0);
+}
+
+export function formatLiter(value: number | null | undefined): string {
+  return `${numberFmt.format(value ?? 0)} L`;
+}
+
+export function formatDateId(
+  isoDate: string | Date | null | undefined
+): string {
+  const parsed = parseLocalDate(isoDate);
+  if (!parsed) return typeof isoDate === "string" && isoDate.trim() ? isoDate : "—";
+  return dateShortFmt.format(parsed);
+}
+
+export function formatDateLongId(
+  isoDate: string | Date | null | undefined
+): string {
+  const parsed = parseLocalDate(isoDate);
+  if (!parsed) return typeof isoDate === "string" && isoDate.trim() ? isoDate : "—";
+  return dateLongFmt.format(parsed);
 }
 
 export function formatMonthLong(yyyyMm: string): string {
@@ -30,11 +82,7 @@ export function formatMonthLong(yyyyMm: string): string {
 }
 
 export function formatTodayId(): string {
-  return new Intl.DateTimeFormat("id-ID", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  }).format(new Date());
+  return dateShortFmt.format(new Date());
 }
 
 export function getCompanyInitials(name: string): string {
@@ -44,15 +92,4 @@ export function getCompanyInitials(name: string): string {
     return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
   }
   return cleaned.slice(0, 2).toUpperCase() || "TR";
-}
-
-export function formatDateId(isoDate: string | null | undefined): string {
-  if (!isoDate) return "—";
-  const [y, m, d] = isoDate.slice(0, 10).split("-").map(Number);
-  if (!y || !m || !d) return isoDate;
-  return new Intl.DateTimeFormat("id-ID", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  }).format(new Date(y, m - 1, d));
 }

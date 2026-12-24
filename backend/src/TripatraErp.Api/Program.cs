@@ -14,6 +14,7 @@ using TripatraErp.Api.Shared.Services;
 using TripatraErp.Api.Modules.Reporting.Services;
 using TripatraErp.Api.Modules.MasterData.Services;
 using TripatraErp.Api.Modules.Quotations.Services;
+using TripatraErp.Api.Modules.DeliveryOrders.Services;
 
 
 
@@ -39,6 +40,7 @@ builder.Services.AddScoped<FleetService>();
 builder.Services.AddScoped<BankAccountService>();
 builder.Services.AddScoped<CompanySettingService>();
 builder.Services.AddScoped<QuotationService>();
+builder.Services.AddScoped<DeliveryOrderService>();
 
 
 
