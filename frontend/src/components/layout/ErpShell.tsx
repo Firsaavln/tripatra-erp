@@ -98,7 +98,7 @@ const NAV_GROUPS: NavGroup[] = [
         href: "/invoices",
         icon: Receipt,
         roles: ["superadmin", "admin", "finance", "viewer"],
-        ready: false,
+        ready: true,
       },
     ],
   },
@@ -531,7 +531,9 @@ export function ErpShell({ children }: { children: ReactNode }) {
                 <DropdownMenuItem disabled>Customer Baru</DropdownMenuItem>
                 <DropdownMenuItem disabled>Penawaran Harga (SPH)</DropdownMenuItem>
                 <DropdownMenuItem disabled>Delivery Order (DO)</DropdownMenuItem>
-                <DropdownMenuItem disabled>Invoice Tagihan</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => router.push("/invoices")}>
+                Invoice Tagihan
+                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
