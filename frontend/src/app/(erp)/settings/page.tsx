@@ -348,9 +348,16 @@ export default function CompanySettingsPage() {
             {/* Header Kop */}
             <div className="border-b-2 border-slate-900 pb-4">
               <div className="flex items-start gap-3">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-xs font-extrabold text-white">
+                {/* <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-xs font-extrabold text-white">
                   TES
-                </div>
+                </div> */}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                src="/images/logo-icon.png"
+                alt="Logo Perusahaan"
+                className="h-12 w-12 shrink-0 object-contain"
+                />
+
                 <div className="min-w-0">
                   <p className="text-sm font-extrabold tracking-tight text-slate-900">
                     {preview.companyName || "PT. TRIPATRA ENERGI SANJAYA"}

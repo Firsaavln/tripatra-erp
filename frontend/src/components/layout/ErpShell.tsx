@@ -85,7 +85,7 @@ const NAV_GROUPS: NavGroup[] = [
         href: "/quotations",
         icon: FileText,
         roles: ["superadmin", "admin", "finance", "viewer"],
-        ready: false,
+        ready: true,
       },
       {
         label: "Delivery Order",
@@ -198,9 +198,13 @@ function SidebarContent({
           onClick={onNavigate}
           className="flex min-w-0 items-center gap-3"
         >
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-xs font-extrabold tracking-tight text-white shadow-xs">
-            TES
-          </div>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+            src="/images/logo-icon.png"
+            alt="Logo PT. Tripatra Energi Sanjaya"
+            className="h-9 w-9 shrink-0 object-contain"
+            />
+
           {!collapsed && (
             <div className="min-w-0 leading-tight">
               <p className="truncate text-sm font-bold tracking-tight text-slate-900">
@@ -532,9 +536,11 @@ export function ErpShell({ children }: { children: ReactNode }) {
                 </p>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => router.push("/customers")}>
-                 Customer Baru
+                    Customer Baru
                 </DropdownMenuItem>
-                <DropdownMenuItem disabled>Penawaran Harga (SPH)</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => router.push("/quotations")}>
+                    Penawaran Harga (SPH)
+                </DropdownMenuItem>
                 <DropdownMenuItem disabled>Delivery Order (DO)</DropdownMenuItem>
                 <DropdownMenuItem disabled>Invoice Tagihan</DropdownMenuItem>
               </DropdownMenuContent>

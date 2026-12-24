@@ -1,0 +1,556 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import {
+  Archive,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  FileText,
+  Pencil,
+  Plus,
+  Printer,
+  Search,
+  Send,
+  X,
+} from "lucide-react";
+import { apiFetch, ApiError } from "@/lib/api";
+import { formatDateId, formatNumber, formatRupiah } from "@/lib/format";
+import type { AuthUser } from "@/types/api";
+import type {
+  QuotationListItem,
+  QuotationListResponse,
+  QuotationStatus,
+} from "@/types/quotations";
+import { PageHeader, SectionCard } from "@/components/layout/PagePrimitives";
+import { StatCard } from "@/components/dashboard/StatCard";
+import { QuotationFormDialog } from "@/components/quotations/QuotationFormDialog";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Skeleton } from "@/components/ui/skeleton";
+
+const STATUS_META: Record<QuotationStatus, { label: string; badge: string }> = {
+  draft: { label: "DRAFT", badge: "bg-slate-100 text-slate-700" },
+  sent: { label: "TERKIRIM", badge: "bg-sky-50 text-sky-700" },
+  approved: { label: "DISETUJUI", badge: "bg-emerald-50 text-emerald-700" },
+  rejected: { label: "DITOLAK", badge: "bg-rose-50 text-rose-700" },
+  expired: { label: "KEDALUWARSA", badge: "bg-amber-50 text-amber-700" },
+};
+
+export default function QuotationsPage() {
+  const queryClient = useQueryClient();
+
+  const [searchInput, setSearchInput] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [monthFilter, setMonthFilter] = useState("");
+  const [page, setPage] = useState(1);
+
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [archiving, setArchiving] = useState<QuotationListItem | null>(null);
+  const [isMutating, setIsMutating] = useState(false);
+
+  const { data: currentUser } = useQuery({
+    queryKey: ["auth-me"],
+    queryFn: () => apiFetch<AuthUser>("/auth/me"),
+  });
+
+  const canManage =
+    currentUser?.role === "superadmin" ||
+    currentUser?.role === "admin" ||
+    currentUser?.role === "finance";
+  const canArchive =
+    currentUser?.role === "superadmin" || currentUser?.role === "admin";
+
+  const { data: res, isLoading } = useQuery({
+    queryKey: ["quotations", appliedSearch, statusFilter, monthFilter, page],
+    queryFn: () => {
+      const params = new URLSearchParams({ page: String(page), pageSize: "10" });
+      if (appliedSearch) params.set("q", appliedSearch);
+      if (statusFilter) params.set("status", statusFilter);
+      if (monthFilter) params.set("month", monthFilter);
+      return apiFetch<QuotationListResponse>(`/quotations?${params.toString()}`);
+    },
+  });
+
+  const refreshAll = () => {
+    queryClient.invalidateQueries({ queryKey: ["quotations"] });
+    queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+  };
+
+  const handleStatusChange = async (item: QuotationListItem, nextStatus: QuotationStatus) => {
+    try {
+      await apiFetch(`/quotations/${item.id}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      toast.success(`Status ${item.quotationNo} diubah ke ${STATUS_META[nextStatus].label}.`);
+      refreshAll();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Gagal mengubah status.");
+    }
+  };
+
+  const handleConfirmArchive = async () => {
+    if (!archiving) return;
+    setIsMutating(true);
+    try {
+      await apiFetch<void>(`/quotations/${archiving.id}`, { method: "DELETE" });
+      toast.success(`Penawaran ${archiving.quotationNo} berhasil diarsipkan.`);
+      setArchiving(null);
+      refreshAll();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Gagal mengarsipkan penawaran.");
+    } finally {
+      setIsMutating(false);
+    }
+  };
+
+  const summary = res?.summary ?? { total: 0, draft: 0, sent: 0, approved: 0, closed: 0 };
+  const paged = res?.data;
+  const items = paged?.items ?? [];
+  const hasFilters = Boolean(appliedSearch || statusFilter || monthFilter);
+
+  return (
+    <div className="space-y-5 3xl:space-y-6">
+      <PageHeader
+        title="Penawaran Harga (SPH)"
+        subtitle="Kelola surat penawaran resmi BBM berkala, status persetujuan mitra, dan cetakan kop surat A4"
+        actions={
+          canManage && (
+            <Button
+              onClick={() => {
+                setEditingId(null);
+                setFormOpen(true);
+              }}
+              className="h-9 gap-1.5 rounded-xl bg-slate-900 px-4 text-xs font-semibold text-white hover:bg-slate-800 3xl:h-10 3xl:text-sm"
+            >
+              <Plus className="h-4 w-4" />
+              Buat Penawaran (SPH)
+            </Button>
+          )
+        }
+      />
+
+      {/* 4 KPI Cards Simetris */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4 3xl:gap-6">
+        <StatCard
+          label="Total Penawaran"
+          value={formatNumber(summary.total)}
+          unit="surat"
+          tone="slate"
+          icon={FileText}
+          hint="Seluruh arsip SPH aktif"
+        />
+        <StatCard
+          label="Draft"
+          value={formatNumber(summary.draft)}
+          unit="surat"
+          tone="amber"
+          icon={Clock}
+          hint="Belum dikirim ke customer"
+        />
+        <StatCard
+          label="Terkirim"
+          value={formatNumber(summary.sent)}
+          unit="surat"
+          tone="sky"
+          icon={Send}
+          hint="Menunggu konfirmasi PO mitra"
+        />
+        <StatCard
+          label="Disetujui"
+          value={formatNumber(summary.approved)}
+          unit="surat"
+          tone="emerald"
+          icon={CheckCircle2}
+          hint={`${summary.closed} ditolak / kedaluwarsa`}
+        />
+      </div>
+
+      {/* Toolbar & Tabel */}
+      <SectionCard noPadding>
+        <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setAppliedSearch(searchInput.trim());
+              setPage(1);
+            }}
+            className="flex flex-1 flex-wrap items-center gap-2"
+          >
+            <div className="relative min-w-[210px] flex-1 sm:max-w-xs">
+              <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Cari no. SPH, customer, perihal..."
+                className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50/70 pr-3 pl-9 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:bg-white focus:outline-none 3xl:h-10 3xl:text-sm"
+              />
+            </div>
+
+            <select
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Filter Status"
+              className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 focus:border-slate-400 focus:outline-none 3xl:h-10 3xl:text-sm"
+            >
+              <option value="">Semua Status</option>
+              <option value="draft">Draft</option>
+              <option value="sent">Terkirim</option>
+              <option value="approved">Disetujui</option>
+              <option value="rejected">Ditolak</option>
+              <option value="expired">Kedaluwarsa</option>
+            </select>
+
+            <input
+              type="month"
+              value={monthFilter}
+              onChange={(e) => {
+                setMonthFilter(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Filter Bulan"
+              className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 focus:border-slate-400 focus:outline-none 3xl:h-10 3xl:text-sm"
+            />
+
+            <Button
+              type="submit"
+              variant="outline"
+              size="sm"
+              className="h-9 rounded-xl border-slate-200 bg-white text-xs text-slate-700 3xl:h-10 3xl:text-sm"
+            >
+              Cari
+            </Button>
+
+            {hasFilters && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setSearchInput("");
+                  setAppliedSearch("");
+                  setStatusFilter("");
+                  setMonthFilter("");
+                  setPage(1);
+                }}
+                className="h-9 gap-1 rounded-xl text-xs text-slate-500 hover:text-slate-900"
+              >
+                <X className="h-3.5 w-3.5" />
+                Reset
+              </Button>
+            )}
+          </form>
+
+          <p className="erp-num text-xs text-slate-500">
+            Menampilkan <strong className="text-slate-800">{items.length}</strong> dari{" "}
+            <strong className="text-slate-800">{paged?.totalCount ?? 0}</strong> surat
+          </p>
+        </div>
+
+        {isLoading ? (
+          <div className="space-y-3 p-5">
+            {[1, 2, 3].map((i) => (
+              <Skeleton key={i} className="h-16 w-full rounded-xl" />
+            ))}
+          </div>
+        ) : items.length === 0 ? (
+          <div className="px-5 py-14 text-center">
+            <p className="text-sm font-semibold text-slate-700">
+              Belum ada Surat Penawaran Harga
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              {hasFilters
+                ? "Ubah filter pencarian untuk melihat surat lainnya."
+                : "Klik tombol Buat Penawaran (SPH) untuk menerbitkan surat pertama."}
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* Mobile Card-List */}
+            <div className="divide-y divide-slate-100 md:hidden">
+              {items.map((item) => {
+                const editable = item.status === "draft" || item.status === "sent";
+                return (
+                  <div key={item.id} className="space-y-2.5 p-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="erp-num text-xs font-bold text-slate-900">
+                          {item.quotationNo}
+                        </p>
+                        <p className="truncate text-sm font-semibold text-slate-800">
+                          {item.customerNameSnapshot}
+                        </p>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold ${STATUS_META[item.status].badge}`}
+                      >
+                        {STATUS_META[item.status].label}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between text-xs text-slate-600">
+                      <span>
+                        {item.primaryItemName}
+                        {item.itemCount > 1 ? ` +${item.itemCount - 1}` : ""}
+                      </span>
+                      <span className="erp-num font-bold text-slate-900">
+                        {formatRupiah(item.primaryPricePerLiter)}/L
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between text-[11px] text-slate-500">
+                      <span>Tgl: {formatDateId(item.quotationDate)}</span>
+                      <span>Min. {formatNumber(item.minOrderLiter)} L</span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-slate-100 pt-2.5">
+                      <Link
+                        href={`/quotations/${item.id}/print`}
+                        target="_blank"
+                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        <Printer className="h-3.5 w-3.5" />
+                        Cetak A4
+                      </Link>
+                      {canManage && editable && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setEditingId(item.id);
+                            setFormOpen(true);
+                          }}
+                          className="h-8 gap-1 rounded-lg text-xs"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          Edit
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Tablet, Desktop & TV Table */}
+            <div className="erp-scroll hidden overflow-x-auto md:block">
+              <table className="min-w-full divide-y divide-slate-200/80 text-left text-xs 3xl:text-sm">
+                <thead className="bg-slate-50/90 text-[10px] font-semibold uppercase tracking-wider text-slate-500 3xl:text-xs">
+                  <tr>
+                    <th className="px-5 py-3">No. Surat &amp; Tanggal</th>
+                    <th className="px-4 py-3">Customer &amp; Perihal</th>
+                    <th className="px-4 py-3 text-right">Penawaran Harga</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-5 py-3 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 bg-white">
+                  {items.map((item) => {
+                    const editable = item.status === "draft" || item.status === "sent";
+                    const archivable =
+                      item.status === "draft" ||
+                      item.status === "rejected" ||
+                      item.status === "expired";
+
+                    return (
+                      <tr key={item.id} className="align-middle transition hover:bg-slate-50/80">
+                        <td className="px-5 py-3.5 whitespace-nowrap">
+                          <p className="erp-num font-bold text-slate-900">
+                            {item.quotationNo}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-slate-500">
+                            {formatDateId(item.quotationDate)}
+                            {item.validUntil
+                              ? ` · s/d ${formatDateId(item.validUntil)}`
+                              : ""}
+                          </p>
+                        </td>
+
+                        <td className="px-4 py-3.5">
+                          <p className="max-w-xs truncate font-semibold text-slate-900">
+                            {item.customerNameSnapshot}
+                          </p>
+                          <p className="mt-0.5 max-w-xs truncate text-[11px] text-slate-500">
+                            {item.subject} &middot; {item.regionNote}
+                          </p>
+                        </td>
+
+                        <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                          <p className="erp-num font-bold text-slate-900">
+                            {formatRupiah(item.primaryPricePerLiter)}
+                            <span className="font-normal text-slate-400">/L</span>
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-slate-500">
+                            {item.primaryItemName}
+                            {item.itemCount > 1 ? ` (+${item.itemCount - 1} item)` : ""}
+                          </p>
+                        </td>
+
+                        <td className="px-4 py-3.5">
+                          {canManage ? (
+                            <select
+                              value={item.status}
+                              onChange={(e) =>
+                                handleStatusChange(item, e.target.value as QuotationStatus)
+                              }
+                              aria-label={`Status ${item.quotationNo}`}
+                              className={`cursor-pointer rounded-lg border-0 px-2.5 py-1 text-[11px] font-bold focus:outline-none focus:ring-2 focus:ring-slate-300 ${STATUS_META[item.status].badge}`}
+                            >
+                              <option value="draft">DRAFT</option>
+                              <option value="sent">TERKIRIM</option>
+                              <option value="approved">DISETUJUI</option>
+                              <option value="rejected">DITOLAK</option>
+                              <option value="expired">KEDALUWARSA</option>
+                            </select>
+                          ) : (
+                            <span
+                              className={`inline-flex rounded-md px-2 py-0.5 text-[11px] font-bold ${STATUS_META[item.status].badge}`}
+                            >
+                              {STATUS_META[item.status].label}
+                            </span>
+                          )}
+                        </td>
+
+                        <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            <Link
+                              href={`/quotations/${item.id}/print`}
+                              target="_blank"
+                              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
+                            >
+                              <Printer className="h-3.5 w-3.5 text-blue-600" />
+                              A4
+                            </Link>
+
+                            {canManage && editable && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                  setEditingId(item.id);
+                                  setFormOpen(true);
+                                }}
+                                className="h-8 gap-1 rounded-lg px-2 text-xs text-slate-700 hover:bg-slate-100"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                                Edit
+                              </Button>
+                            )}
+
+                            {canArchive && archivable && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setArchiving(item)}
+                                className="h-8 rounded-lg px-2 text-rose-600 hover:bg-rose-50"
+                                aria-label="Arsipkan penawaran"
+                              >
+                                <Archive className="h-3.5 w-3.5" />
+                              </Button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+
+        {/* Pagination */}
+        {paged && paged.totalPages > 1 && (
+          <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/50 px-5 py-3">
+            <p className="erp-num text-xs text-slate-500">
+              Halaman <strong className="text-slate-800">{paged.page}</strong> dari{" "}
+              <strong className="text-slate-800">{paged.totalPages}</strong>
+            </p>
+            <div className="flex items-center gap-1.5">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={paged.page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="h-8 gap-1 rounded-lg border-slate-200 bg-white text-xs"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+                Sebelumnya
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={paged.page >= paged.totalPages}
+                onClick={() => setPage((p) => p + 1)}
+                className="h-8 gap-1 rounded-lg border-slate-200 bg-white text-xs"
+              >
+                Berikutnya
+                <ChevronRight className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          </div>
+        )}
+      </SectionCard>
+
+      <QuotationFormDialog
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        quotationId={editingId}
+        onSaved={refreshAll}
+      />
+
+      <Dialog
+        open={Boolean(archiving)}
+        onOpenChange={(open) => !open && setArchiving(null)}
+      >
+        <DialogContent className="rounded-2xl border-slate-200 bg-white sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-slate-900">
+              Arsipkan Penawaran Harga?
+            </DialogTitle>
+            <DialogDescription className="text-xs leading-relaxed text-slate-600">
+              Surat <strong className="text-slate-900">{archiving?.quotationNo}</strong>{" "}
+              akan disembunyikan dari daftar aktif.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setArchiving(null)}
+              className="rounded-xl border-slate-300"
+            >
+              Batal
+            </Button>
+            <Button
+              type="button"
+              disabled={isMutating}
+              onClick={handleConfirmArchive}
+              className="rounded-xl bg-rose-600 text-white hover:bg-rose-700"
+            >
+              {isMutating ? "Mengarsipkan..." : "Ya, Arsipkan"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
