@@ -125,7 +125,7 @@ public sealed class DeliveryOrderService(
     {
         var effectiveDate = sentDate ?? DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         var nextNo = await documentNumberService.PreviewNextAsync(
-            DocumentNumberService.TypeDeliveryOrder, effectiveDate, ct);
+            DocumentNumberService.TypeDo, effectiveDate, ct);
 
         var approvedQuotations = await db.Quotations.AsNoTracking()
             .Include(q => q.Items)
@@ -245,7 +245,7 @@ public sealed class DeliveryOrderService(
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
         var doNo = await documentNumberService.GenerateAsync(
-            DocumentNumberService.TypeDeliveryOrder, req.SentDate, ct);
+            DocumentNumberService.TypeDo, req.SentDate, ct);
 
         var entity = new DeliveryOrder
         {

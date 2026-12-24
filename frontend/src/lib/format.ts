@@ -93,14 +93,3 @@ export function getCompanyInitials(name: string): string {
   }
   return cleaned.slice(0, 2).toUpperCase() || "TR";
 }
-
-export function formatDateId(isoDate: string | null | undefined): string {
-  if (!isoDate) return "—";
-  const [y, m, d] = isoDate.slice(0, 10).split("-").map(Number);
-  if (!y || !m || !d) return isoDate;
-  return new Intl.DateTimeFormat("id-ID", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  }).format(new Date(y, m - 1, d));
-}

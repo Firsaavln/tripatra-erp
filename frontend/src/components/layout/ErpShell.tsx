@@ -49,7 +49,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { tr } from "zod/v4/locales";
 
 interface NavItem {
   label: string;
