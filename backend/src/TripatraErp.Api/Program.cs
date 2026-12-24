@@ -12,7 +12,13 @@ using TripatraErp.Api.Shared.Data;
 using TripatraErp.Api.Shared.Middleware;
 using TripatraErp.Api.Shared.Services;
 using TripatraErp.Api.Modules.Reporting.Services;
+<<<<<<< HEAD
 using TripatraErp.Api.Modules.Billing.Services;
+=======
+using TripatraErp.Api.Modules.MasterData.Services;
+using TripatraErp.Api.Modules.Quotations.Services;
+using TripatraErp.Api.Modules.DeliveryOrders.Services;
+>>>>>>> develop
 
 
 
@@ -32,7 +38,19 @@ builder.Services.AddSingleton<JwtTokenService>();
 builder.Services.AddScoped<DocumentNumberService>();
 builder.Services.AddScoped<InvoiceCalculationService>();
 builder.Services.AddScoped<DashboardService>();
+<<<<<<< HEAD
 builder.Services.AddScoped<InvoiceService>();
+=======
+builder.Services.AddScoped<CustomerService>();
+builder.Services.AddScoped<ProductService>();
+builder.Services.AddScoped<FleetService>();
+builder.Services.AddScoped<BankAccountService>();
+builder.Services.AddScoped<CompanySettingService>();
+builder.Services.AddScoped<QuotationService>();
+builder.Services.AddScoped<DeliveryOrderService>();
+
+
+>>>>>>> develop
 
 
 // 3. CORS ketat (wajib explicit origin saat AllowCredentials aktif)
