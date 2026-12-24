@@ -534,25 +534,18 @@ export function ErpShell({ children }: { children: ReactNode }) {
                   Aksi Cepat (Aktif di Fase 3–4)
                 </p>
                 <DropdownMenuSeparator />
-<<<<<<< HEAD
-                <DropdownMenuItem disabled>Customer Baru</DropdownMenuItem>
-                <DropdownMenuItem disabled>Penawaran Harga (SPH)</DropdownMenuItem>
-                <DropdownMenuItem disabled>Delivery Order (DO)</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => router.push("/invoices")}>
-                Invoice Tagihan
-                </DropdownMenuItem>
-=======
                 <DropdownMenuItem onClick={() => router.push("/customers")}>
-                    Customer Baru
+                  Customer Baru
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => router.push("/quotations")}>
-                    Penawaran Harga (SPH)
+                  Penawaran Harga (SPH)
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => router.push("/delivery-orders")}>
-                    Delivery Order (DO)
+                  Delivery Order (DO)
                 </DropdownMenuItem>
-                <DropdownMenuItem disabled>Invoice Tagihan</DropdownMenuItem>
->>>>>>> develop
+                <DropdownMenuItem onClick={() => router.push("/invoices")}>
+                  Invoice Tagihan
+                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
