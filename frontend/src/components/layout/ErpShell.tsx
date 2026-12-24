@@ -91,7 +91,7 @@ const NAV_GROUPS: NavGroup[] = [
         href: "/delivery-orders",
         icon: Truck,
         roles: ["superadmin", "admin", "operasional", "finance", "viewer"],
-        ready: false,
+        ready: true,
       },
       {
         label: "Invoice & Piutang",
@@ -530,7 +530,10 @@ export function ErpShell({ children }: { children: ReactNode }) {
                 <DropdownMenuSeparator />
                 <DropdownMenuItem disabled>Customer Baru</DropdownMenuItem>
                 <DropdownMenuItem disabled>Penawaran Harga (SPH)</DropdownMenuItem>
-                <DropdownMenuItem disabled>Delivery Order (DO)</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => router.push("/delivery-orders")}>
+                    Delivery Order (DO)
+                </DropdownMenuItem>
+
                 <DropdownMenuItem disabled>Invoice Tagihan</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
