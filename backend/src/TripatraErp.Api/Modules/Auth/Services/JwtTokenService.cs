@@ -21,7 +21,8 @@ public sealed class JwtTokenService(IConfiguration config)
             new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new Claim(ClaimTypes.Name, user.Name),
             new Claim(ClaimTypes.Email, user.Email),
-            new Claim(ClaimTypes.Role, user.Role)
+            new Claim(ClaimTypes.Role, user.Role),
+            new Claim("tv", user.TokenVersion.ToString())
         };
 
         var jwt = new JwtSecurityToken(

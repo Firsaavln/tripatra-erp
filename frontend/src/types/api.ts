@@ -2,7 +2,8 @@ export interface AuthUser {
   id: number;
   name: string;
   email: string;
-  role: "superadmin" | "admin" | "finance" | "operasional" | "viewer";
+  role: string;
+  permissions?: string[];
 }
 
 export interface DeltaMetric {

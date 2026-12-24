@@ -34,6 +34,14 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<InvoiceItem> InvoiceItems => Set<InvoiceItem>();
     public DbSet<InvoicePayment> InvoicePayments => Set<InvoicePayment>();
 
+    // Schema: security
+    // public DbSet<User> Users => Set<User>();
+    public DbSet<Role> Roles => Set<Role>();
+    public DbSet<Permission> Permissions => Set<Permission>();
+    public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         // --- SCHEMA: core ---
@@ -198,6 +206,62 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             b.HasOne(x => x.BankAccount).WithMany()
                 .HasForeignKey(x => x.BankAccountId).OnDelete(DeleteBehavior.SetNull);
         });
+
+        // --- SCHEMA: security ---
+                modelBuilder.Entity<Role>(e =>
+        {
+            e.ToTable("roles", "auth");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Code).HasMaxLength(50).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(100).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(300);
+            e.HasIndex(x => x.Code).IsUnique();
+        });
+
+        modelBuilder.Entity<Permission>(e =>
+        {
+            e.ToTable("permissions", "auth");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Code).HasMaxLength(100).IsRequired();
+            e.Property(x => x.Module).HasMaxLength(80).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(120).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(300);
+            e.HasIndex(x => x.Code).IsUnique();
+        });
+
+        modelBuilder.Entity<RolePermission>(e =>
+        {
+            e.ToTable("role_permissions", "auth");
+            e.HasKey(x => new { x.RoleId, x.PermissionId });
+            e.HasOne(x => x.Role)
+                .WithMany(r => r.RolePermissions)
+                .HasForeignKey(x => x.RoleId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Permission)
+                .WithMany(p => p.RolePermissions)
+                .HasForeignKey(x => x.PermissionId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<AuditLog>(e =>
+        {
+            e.ToTable("audit_logs", "audit");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.ActorName).HasMaxLength(150).IsRequired();
+            e.Property(x => x.ActorEmail).HasMaxLength(150);
+            e.Property(x => x.ActorRole).HasMaxLength(50).IsRequired();
+            e.Property(x => x.Module).HasMaxLength(80).IsRequired();
+            e.Property(x => x.Action).HasMaxLength(80).IsRequired();
+            e.Property(x => x.EntityName).HasMaxLength(80).IsRequired();
+            e.Property(x => x.EntityId).HasMaxLength(80);
+            e.Property(x => x.EntityReference).HasMaxLength(150);
+            e.Property(x => x.Reason).HasMaxLength(500);
+            e.Property(x => x.IpAddress).HasMaxLength(64);
+            e.HasIndex(x => x.CreatedAt);
+            e.HasIndex(x => new { x.Module, x.Action });
+            e.HasIndex(x => x.ActorUserId);
+        });
+
     }
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)

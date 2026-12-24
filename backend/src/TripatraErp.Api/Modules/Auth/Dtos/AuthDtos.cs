@@ -11,5 +11,6 @@ public sealed record AuthUserDto(
     long Id,
     string Name,
     string Email,
-    string Role
+    string Role,
+    IReadOnlyList<string>? Permissions = null
 );
