@@ -5,7 +5,6 @@ import { useQuery } from "@tanstack/react-query";
 import {
   CheckCircle2,
   Clock,
-  Download,
   RefreshCw,
   Truck,
   Wallet,
@@ -27,11 +26,6 @@ import {
 } from "@/components/dashboard/DashboardCharts";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 
 function getCurrentMonthKey(): string {
   const now = new Date();
@@ -161,7 +155,7 @@ export default function DashboardPage() {
               <span className="hidden sm:inline">Segarkan</span>
             </Button>
 
-            <Tooltip>
+            {/* <Tooltip>
               <TooltipTrigger
                 type="button"
                 aria-disabled="true"
@@ -173,7 +167,7 @@ export default function DashboardPage() {
               <TooltipContent>
                 Export Excel 4-Sheet (ClosedXML) akan aktif di Fase 5
               </TooltipContent>
-            </Tooltip>
+            </Tooltip> */}
           </>
         }
       />

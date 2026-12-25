@@ -1,23 +1,24 @@
 "use client";
 
 import { useEffect } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
+import { Landmark } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { BankAccountItem, UpsertBankAccountPayload } from "@/types/master";
-import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+  EnterpriseDialogBody,
+  EnterpriseDialogFooter,
+  EnterpriseDialogHeader,
+  FieldGroup,
+  FormSection,
+  ToggleSwitchCard,
+  enterpriseInputClass,
+} from "@/components/layout/FormPrimitives";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 
 const bankSchema = z.object({
   bankName: z.string().trim().min(2, "Nama bank wajib diisi.").max(50),
@@ -48,8 +49,10 @@ export function BankAccountFormDialog({
 
   const {
     register,
+    control,
     handleSubmit,
     reset,
+    setValue,
     setError,
     formState: { errors, isSubmitting },
   } = useForm<BankFormValues>({
@@ -64,6 +67,13 @@ export function BankAccountFormDialog({
       isActive: true,
     },
   });
+
+  const watchedBankName = useWatch({ control, name: "bankName" }) || "";
+  const watchedAccNumber = useWatch({ control, name: "accountNumber" }) || "";
+  const watchedAccHolder = useWatch({ control, name: "accountHolder" }) || "";
+  const watchedShowQuotation = useWatch({ control, name: "showOnQuotation" });
+  const watchedShowInvoice = useWatch({ control, name: "showOnInvoice" });
+  const watchedActive = useWatch({ control, name: "isActive" });
 
   useEffect(() => {
     if (!open) return;
@@ -125,137 +135,215 @@ export function BankAccountFormDialog({
     }
   };
 
+  const visibilityLabel =
+    !watchedActive
+      ? "Nonaktif"
+      : watchedShowQuotation && watchedShowInvoice
+        ? "Tampil di SPH & Invoice"
+        : watchedShowInvoice
+          ? "Hanya tampil di Invoice"
+          : watchedShowQuotation
+            ? "Hanya tampil di SPH"
+            : "Disembunyikan dari cetak";
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="rounded-2xl border-slate-200 bg-white sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle className="text-lg font-bold tracking-tight text-slate-900">
-            {isEdit ? "Edit Rekening Bank" : "Tambah Rekening Bank"}
-          </DialogTitle>
-          <DialogDescription className="text-xs text-slate-500">
-            Atur rekening tujuan transfer dan visibilitasnya pada cetakan A4 Penawaran
-            Harga (SPH) serta Invoice.
-          </DialogDescription>
-        </DialogHeader>
+      <DialogContent
+        showCloseButton={false}
+        className="flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
+      >
+        <form
+          onSubmit={handleSubmit(onSubmit)}
+          className="flex min-h-0 flex-1 flex-col"
+          noValidate
+        >
+          <EnterpriseDialogHeader
+            icon={Landmark}
+            tone={isEdit ? "blue" : "slate"}
+            title={isEdit ? "Edit Rekening Bank" : "Tambah Rekening Bank"}
+            subtitle="Atur rekening tujuan transfer resmi serta visibilitasnya pada cetakan A4 SPH dan Invoice."
+            badge={isEdit ? account?.bankName : "Rekening Baru"}
+            badgeTone={isEdit ? "blue" : "emerald"}
+          />
 
-        {errors.root && (
-          <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
-            {errors.root.message}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="bank-name" className="text-xs font-semibold text-slate-700">
-                Nama Bank <span className="text-rose-500">*</span>
-              </Label>
-              <Input
-                id="bank-name"
-                placeholder="BCA / MANDIRI / BRI"
-                className="h-10 rounded-xl border-slate-300 uppercase"
-                {...register("bankName")}
-              />
-              {errors.bankName && (
-                <p className="text-xs text-rose-600">{errors.bankName.message}</p>
-              )}
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="bank-order" className="text-xs font-semibold text-slate-700">
-                Urutan Cetak
-              </Label>
-              <Input
-                id="bank-order"
-                type="number"
-                min={0}
-                max={999}
-                className="erp-num h-10 rounded-xl border-slate-300"
-                {...register("sortOrder", {
-                  setValueAs: (v) =>
-                    v === "" || Number.isNaN(Number(v)) ? 0 : Number(v),
-                })}
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="bank-num" className="text-xs font-semibold text-slate-700">
-              Nomor Rekening <span className="text-rose-500">*</span>
-            </Label>
-            <Input
-              id="bank-num"
-              placeholder="169 000 7 101998"
-              className="erp-num h-10 rounded-xl border-slate-300"
-              {...register("accountNumber")}
-            />
-            {errors.accountNumber && (
-              <p className="text-xs text-rose-600">{errors.accountNumber.message}</p>
+          <EnterpriseDialogBody>
+            {errors.root && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
+                {errors.root.message}
+              </div>
             )}
-          </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="bank-holder" className="text-xs font-semibold text-slate-700">
-              Atas Nama (Pemilik Rekening) <span className="text-rose-500">*</span>
-            </Label>
-            <Input
-              id="bank-holder"
-              placeholder="PT. TRIPATRA ENERGI SANJAYA"
-              className="h-10 rounded-xl border-slate-300 uppercase"
-              {...register("accountHolder")}
-            />
-            {errors.accountHolder && (
-              <p className="text-xs text-rose-600">{errors.accountHolder.message}</p>
-            )}
-          </div>
+            {/* Section 1: Detail Rekening */}
+            <FormSection
+              step={1}
+              title="Detail Rekening Tujuan Transfer"
+              description="Nama bank dan pemilik rekening otomatis diformat huruf kapital"
+            >
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-12">
+                <FieldGroup
+                  htmlFor="bank-name"
+                  label="Nama Bank"
+                  required
+                  error={errors.bankName?.message}
+                  className="sm:col-span-8"
+                >
+                  <div className="space-y-1.5">
+                    <input
+                      id="bank-name"
+                      placeholder="BCA / MANDIRI / BRI"
+                      className={`${enterpriseInputClass} uppercase`}
+                      {...register("bankName")}
+                    />
+                    <div className="flex flex-wrap gap-1">
+                      {["BCA", "MANDIRI", "BRI", "BNI"].map((b) => (
+                        <button
+                          key={b}
+                          type="button"
+                          onClick={() =>
+                            setValue("bankName", b, {
+                              shouldDirty: true,
+                              shouldValidate: true,
+                            })
+                          }
+                          className={`rounded-md border px-2 py-0.5 text-[10px] font-bold transition ${
+                            watchedBankName.toUpperCase() === b
+                              ? "border-slate-900 bg-slate-900 text-white"
+                              : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                          }`}
+                        >
+                          {b}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </FieldGroup>
 
-          <div className="space-y-2.5 rounded-xl border border-slate-200/80 bg-slate-50/70 p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Tampilkan Pada Dokumen Cetak
-            </p>
-            <div className="flex flex-wrap gap-5">
-              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
+                <FieldGroup
+                  htmlFor="bank-order"
+                  label="Urutan Cetak"
+                  hint="Angka kecil tampil duluan"
+                  className="sm:col-span-4"
+                >
+                  <input
+                    id="bank-order"
+                    type="number"
+                    min={0}
+                    max={999}
+                    className={`${enterpriseInputClass} erp-num`}
+                    {...register("sortOrder", {
+                      setValueAs: (v) =>
+                        v === "" || Number.isNaN(Number(v)) ? 0 : Number(v),
+                    })}
+                  />
+                </FieldGroup>
+              </div>
+
+              <FieldGroup
+                htmlFor="bank-num"
+                label="Nomor Rekening"
+                required
+                error={errors.accountNumber?.message}
+              >
                 <input
-                  type="checkbox"
-                  className="h-4 w-4 rounded border-slate-300 accent-slate-900"
-                  {...register("showOnQuotation")}
+                  id="bank-num"
+                  placeholder="169 000 7 101998"
+                  className={`${enterpriseInputClass} erp-num font-semibold`}
+                  {...register("accountNumber")}
                 />
-                <span>Penawaran Harga (SPH)</span>
-              </label>
+              </FieldGroup>
 
-              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
+              <FieldGroup
+                htmlFor="bank-holder"
+                label="Atas Nama (Pemilik Rekening)"
+                required
+                error={errors.accountHolder?.message}
+              >
                 <input
-                  type="checkbox"
-                  className="h-4 w-4 rounded border-slate-300 accent-slate-900"
-                  {...register("showOnInvoice")}
+                  id="bank-holder"
+                  placeholder="PT. TRIPATRA ENERGI SANJAYA"
+                  className={`${enterpriseInputClass} uppercase`}
+                  {...register("accountHolder")}
                 />
-                <span>Invoice Tagihan</span>
-              </label>
+              </FieldGroup>
 
-              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 rounded border-slate-300 accent-slate-900"
-                  {...register("isActive")}
+              {/* Live Preview Tampilan di Cetakan A4 */}
+              <div className="rounded-xl border border-slate-200/90 bg-slate-50/75 p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Preview Kartu di Cetakan A4
+                </p>
+                <div className="mt-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2">
+                  <p className="text-xs font-bold text-slate-900">
+                    {watchedBankName.trim().toUpperCase() || "NAMA BANK"}
+                  </p>
+                  <p className="erp-num text-xs font-bold text-blue-800">
+                    {watchedAccNumber.trim() || "000 000 0000"}
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    a.n. {watchedAccHolder.trim().toUpperCase() || "NAMA PEMILIK REKENING"}
+                  </p>
+                </div>
+              </div>
+            </FormSection>
+
+            {/* Section 2: Visibilitas Dokumen & Status */}
+            <FormSection
+              step={2}
+              title="Visibilitas Dokumen Cetak & Status"
+              description="Tentukan dokumen A4 mana saja yang menampilkan rekening ini"
+            >
+              <div className="space-y-2.5">
+                <ToggleSwitchCard
+                  title="Tampilkan di Penawaran Harga (SPH)"
+                  description="Rekening tercantum di blok rekening resmi pada surat penawaran A4."
+                  checked={Boolean(watchedShowQuotation)}
+                  tone="blue"
+                  onChange={(next) =>
+                    setValue("showOnQuotation", next, { shouldDirty: true })
+                  }
                 />
-                <span>Status Aktif</span>
-              </label>
-            </div>
-          </div>
 
-          <DialogFooter className="gap-2 pt-2">
+                <ToggleSwitchCard
+                  title="Tampilkan di Invoice Tagihan"
+                  description="Rekening tercantum sebagai tujuan transfer pada Faktur / Invoice A4."
+                  checked={Boolean(watchedShowInvoice)}
+                  tone="blue"
+                  onChange={(next) =>
+                    setValue("showOnInvoice", next, { shouldDirty: true })
+                  }
+                />
+
+                <ToggleSwitchCard
+                  title="Status Rekening Aktif"
+                  description="Nonaktifkan bila rekening sudah ditutup agar tidak muncul di pilihan pencatatan bayar."
+                  checked={Boolean(watchedActive)}
+                  tone="emerald"
+                  onChange={(next) =>
+                    setValue("isActive", next, { shouldDirty: true })
+                  }
+                />
+              </div>
+            </FormSection>
+          </EnterpriseDialogBody>
+
+          <EnterpriseDialogFooter
+            leftSlot={
+              <span className="text-xs font-medium text-slate-600">
+                {visibilityLabel}
+              </span>
+            }
+          >
             <Button
               type="button"
               variant="outline"
               onClick={() => onOpenChange(false)}
-              className="rounded-xl border-slate-300"
+              className="h-10 w-full rounded-xl border-slate-300 px-4 text-xs font-semibold sm:h-9 sm:w-auto"
             >
               Batal
             </Button>
             <Button
               type="submit"
               disabled={isSubmitting}
-              className="rounded-xl bg-slate-900 text-white hover:bg-slate-800"
+              className="h-10 w-full rounded-xl bg-slate-900 px-5 text-xs font-semibold text-white hover:bg-slate-800 sm:h-9 sm:w-auto"
             >
               {isSubmitting
                 ? "Menyimpan..."
@@ -263,7 +351,7 @@ export function BankAccountFormDialog({
                   ? "Simpan Perubahan"
                   : "Simpan Rekening"}
             </Button>
-          </DialogFooter>
+          </EnterpriseDialogFooter>
         </form>
       </DialogContent>
     </Dialog>

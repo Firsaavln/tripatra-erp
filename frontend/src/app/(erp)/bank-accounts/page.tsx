@@ -1,4 +1,6 @@
 "use client";
+import { ConfirmDialog } from "@/components/layout/ConfirmDialog";
+import { Archive as ConfirmArchiveIcon } from "lucide-react";
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -22,14 +24,6 @@ import { PageHeader, SectionCard } from "@/components/layout/PagePrimitives";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { BankAccountFormDialog } from "@/components/master/BankAccountFormDialog";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export default function BankAccountsPage() {
@@ -369,43 +363,28 @@ export default function BankAccountsPage() {
         />
       )}
 
-      <Dialog
+      <ConfirmDialog
         open={Boolean(archiving)}
         onOpenChange={(open) => !open && setArchiving(null)}
-      >
-        <DialogContent className="rounded-2xl border-slate-200 bg-white sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold text-slate-900">
-              Arsipkan Rekening Bank?
-            </DialogTitle>
-            <DialogDescription className="text-xs leading-relaxed text-slate-600">
-              Rekening{" "}
-              <strong className="text-slate-900">
-                {archiving?.bankName} ({archiving?.accountNumber})
-              </strong>{" "}
-              tidak akan tampil lagi pada cetakan dokumen baru.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setArchiving(null)}
-              className="rounded-xl border-slate-300"
-            >
-              Batal
-            </Button>
-            <Button
-              type="button"
-              disabled={isArchiving}
-              onClick={handleConfirmArchive}
-              className="rounded-xl bg-rose-600 text-white hover:bg-rose-700"
-            >
-              {isArchiving ? "Mengarsipkan..." : "Ya, Arsipkan"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        icon={ConfirmArchiveIcon}
+        tone="rose"
+        title="Arsipkan Rekening Bank?"
+        subtitle="Rekening disembunyikan dari dokumen baru"
+        badge={archiving?.bankName}
+        description={
+          <>
+            Rekening{" "}
+            <strong className="text-slate-900">
+              {archiving?.bankName} ({archiving?.accountNumber})
+            </strong>{" "}
+            tidak akan tampil lagi pada cetakan dokumen baru.
+          </>
+        }
+        confirmLabel="Ya, Arsipkan"
+        confirmLoadingLabel="Mengarsipkan..."
+        isLoading={isArchiving}
+        onConfirm={handleConfirmArchive}
+      />
     </div>
   );
 }

@@ -1,4 +1,6 @@
 "use client";
+import { ConfirmDialog } from "@/components/layout/ConfirmDialog";
+import { Archive as ConfirmArchiveIcon } from "lucide-react";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -32,14 +34,6 @@ import { PageHeader, SectionCard } from "@/components/layout/PagePrimitives";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { QuotationFormDialog } from "@/components/quotations/QuotationFormDialog";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 
 const STATUS_META: Record<QuotationStatus, { label: string; badge: string }> = {
@@ -562,40 +556,26 @@ export default function QuotationsPage() {
         />
       )}
 
-      <Dialog
+      <ConfirmDialog
         open={Boolean(archiving)}
         onOpenChange={(open) => !open && setArchiving(null)}
-      >
-        <DialogContent className="rounded-2xl border-slate-200 bg-white sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold text-slate-900">
-              Arsipkan Penawaran Harga?
-            </DialogTitle>
-            <DialogDescription className="text-xs leading-relaxed text-slate-600">
-              Surat <strong className="text-slate-900">{archiving?.quotationNo}</strong>{" "}
-              akan disembunyikan dari daftar aktif.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setArchiving(null)}
-              className="rounded-xl border-slate-300"
-            >
-              Batal
-            </Button>
-            <Button
-              type="button"
-              disabled={isMutating}
-              onClick={handleConfirmArchive}
-              className="rounded-xl bg-rose-600 text-white hover:bg-rose-700"
-            >
-              {isMutating ? "Mengarsipkan..." : "Ya, Arsipkan"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        icon={ConfirmArchiveIcon}
+        tone="rose"
+        title="Arsipkan Penawaran Harga?"
+        subtitle="Dokumen disembunyikan dari daftar aktif"
+        badge={archiving?.quotationNo}
+        description={
+          <>
+            Surat{" "}
+            <strong className="erp-num text-slate-900">{archiving?.quotationNo}</strong>{" "}
+            akan disembunyikan dari daftar aktif.
+          </>
+        }
+        confirmLabel="Ya, Arsipkan"
+        confirmLoadingLabel="Mengarsipkan..."
+        isLoading={isMutating}
+        onConfirm={handleConfirmArchive}
+      />
     </div>
   );
 }

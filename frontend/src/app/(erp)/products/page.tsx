@@ -1,4 +1,6 @@
 "use client";
+import { ConfirmDialog } from "@/components/layout/ConfirmDialog";
+import { Archive as ConfirmArchiveIcon, Trash2 as ConfirmTrashIcon } from "lucide-react";
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -29,14 +31,6 @@ import { StatCard } from "@/components/dashboard/StatCard";
 import { ProductFormDialog } from "@/components/master/ProductFormDialog";
 import { FuelPriceFormDialog } from "@/components/master/FuelPriceFormDialog";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export default function ProductsPage() {
@@ -472,82 +466,53 @@ export default function ProductsPage() {
       )}
 
       {/* Dialog Konfirmasi Arsip Produk */}
-      <Dialog
+      <ConfirmDialog
         open={Boolean(archivingProduct)}
         onOpenChange={(open) => !open && setArchivingProduct(null)}
-      >
-        <DialogContent className="rounded-2xl border-slate-200 bg-white sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold text-slate-900">
-              Arsipkan Produk BBM?
-            </DialogTitle>
-            <DialogDescription className="text-xs leading-relaxed text-slate-600">
-              Produk{" "}
-              <strong className="text-slate-900">{archivingProduct?.name}</strong> akan
-              dinonaktifkan dari transaksi baru tanpa menghapus riwayat dokumen lama.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setArchivingProduct(null)}
-              className="rounded-xl border-slate-300"
-            >
-              Batal
-            </Button>
-            <Button
-              type="button"
-              disabled={isMutating}
-              onClick={handleArchiveProduct}
-              className="rounded-xl bg-rose-600 text-white hover:bg-rose-700"
-            >
-              {isMutating ? "Mengarsipkan..." : "Ya, Arsipkan"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        icon={ConfirmArchiveIcon}
+        tone="rose"
+        title="Arsipkan Produk BBM?"
+        subtitle="Disembunyikan dari transaksi baru"
+        badge={archivingProduct?.code}
+        description={
+          <>
+            Produk <strong className="text-slate-900">{archivingProduct?.name}</strong>{" "}
+            akan dinonaktifkan dari transaksi baru tanpa menghapus riwayat dokumen lama.
+          </>
+        }
+        confirmLabel="Ya, Arsipkan"
+        confirmLoadingLabel="Mengarsipkan..."
+        isLoading={isMutating}
+        onConfirm={handleArchiveProduct}
+      />
 
       {/* Dialog Konfirmasi Hapus Riwayat Harga */}
-      <Dialog
+      <ConfirmDialog
         open={Boolean(deletingHistory)}
         onOpenChange={(open) => !open && setDeletingHistory(null)}
-      >
-        <DialogContent className="rounded-2xl border-slate-200 bg-white sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold text-slate-900">
-              Hapus Catatan Harga Ini?
-            </DialogTitle>
-            <DialogDescription className="text-xs leading-relaxed text-slate-600">
-              Riwayat harga{" "}
-              <strong className="text-slate-900">{deletingHistory?.productName}</strong>{" "}
-              per{" "}
-              <strong className="text-slate-900">
-                {formatDateId(deletingHistory?.effectiveDate)}
-              </strong>{" "}
-              ({formatRupiah(deletingHistory?.priceInclTax ?? 0)}) akan dihapus permanen.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setDeletingHistory(null)}
-              className="rounded-xl border-slate-300"
-            >
-              Batal
-            </Button>
-            <Button
-              type="button"
-              disabled={isMutating}
-              onClick={handleDeleteHistory}
-              className="rounded-xl bg-rose-600 text-white hover:bg-rose-700"
-            >
-              {isMutating ? "Menghapus..." : "Ya, Hapus"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        icon={ConfirmTrashIcon}
+        tone="rose"
+        title="Hapus Catatan Harga Ini?"
+        subtitle="Penghapusan riwayat harga bersifat permanen"
+        description={
+          <>
+            Riwayat harga{" "}
+            <strong className="text-slate-900">{deletingHistory?.productName}</strong> per{" "}
+            <strong className="erp-num text-slate-900">
+              {formatDateId(deletingHistory?.effectiveDate)}
+            </strong>{" "}
+            (
+            <strong className="erp-num text-slate-900">
+              {formatRupiah(deletingHistory?.priceInclTax ?? 0)}
+            </strong>
+            ) akan dihapus permanen.
+          </>
+        }
+        confirmLabel="Ya, Hapus"
+        confirmLoadingLabel="Menghapus..."
+        isLoading={isMutating}
+        onConfirm={handleDeleteHistory}
+      />
     </div>
   );
 }

@@ -1,28 +1,31 @@
 "use client";
 
 import { useEffect } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
+import { Truck, UserCheck } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
+import { formatLiter, formatNumber } from "@/lib/format";
 import type {
   DriverItem,
   UpsertDriverPayload,
   UpsertVehiclePayload,
   VehicleItem,
 } from "@/types/master";
-import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+  EnterpriseDialogBody,
+  EnterpriseDialogFooter,
+  EnterpriseDialogHeader,
+  FieldGroup,
+  FormSection,
+  InputWithAdornment,
+  ToggleSwitchCard,
+  enterpriseInputClass,
+} from "@/components/layout/FormPrimitives";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 
 const vehicleSchema = z.object({
   plateNumber: z.string().trim().min(3, "Nomor polisi minimal 3 karakter.").max(30),
@@ -48,8 +51,10 @@ export function VehicleFormDialog({
 
   const {
     register,
+    control,
     handleSubmit,
     reset,
+    setValue,
     setError,
     formState: { errors, isSubmitting },
   } = useForm<VehicleFormValues>({
@@ -61,6 +66,10 @@ export function VehicleFormDialog({
       isActive: true,
     },
   });
+
+  const watchedPlate = useWatch({ control, name: "plateNumber" }) || "";
+  const watchedCap = useWatch({ control, name: "capacityLiter" }) || 0;
+  const watchedActive = useWatch({ control, name: "isActive" });
 
   useEffect(() => {
     if (!open) return;
@@ -115,99 +124,169 @@ export function VehicleFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="rounded-2xl border-slate-200 bg-white sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle className="text-lg font-bold tracking-tight text-slate-900">
-            {isEdit ? "Edit Armada Tangki" : "Tambah Armada Tangki"}
-          </DialogTitle>
-          <DialogDescription className="text-xs text-slate-500">
-            Data nomor polisi dan jenis kendaraan dicetak otomatis pada Surat Jalan (DO).
-          </DialogDescription>
-        </DialogHeader>
+      <DialogContent
+        showCloseButton={false}
+        className="flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
+      >
+        <form
+          onSubmit={handleSubmit(onSubmit)}
+          className="flex min-h-0 flex-1 flex-col"
+          noValidate
+        >
+          <EnterpriseDialogHeader
+            icon={Truck}
+            tone={isEdit ? "blue" : "slate"}
+            title={isEdit ? "Edit Armada Tangki" : "Tambah Armada Tangki"}
+            subtitle="Nomor polisi, jenis armada, dan kapasitas dipakai untuk validasi muatan pada Delivery Order (DO)."
+            badge={isEdit ? vehicle?.plateNumber : "Armada Baru"}
+            badgeTone={isEdit ? "blue" : "emerald"}
+          />
 
-        {errors.root && (
-          <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
-            {errors.root.message}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="veh-plate" className="text-xs font-semibold text-slate-700">
-                Nomor Polisi <span className="text-rose-500">*</span>
-              </Label>
-              <Input
-                id="veh-plate"
-                placeholder="BN 8462 PX"
-                className="erp-num h-10 rounded-xl border-slate-300 uppercase"
-                {...register("plateNumber")}
-              />
-              {errors.plateNumber && (
-                <p className="text-xs text-rose-600">{errors.plateNumber.message}</p>
-              )}
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="veh-cap" className="text-xs font-semibold text-slate-700">
-                Kapasitas Tangki (Liter) <span className="text-rose-500">*</span>
-              </Label>
-              <Input
-                id="veh-cap"
-                type="number"
-                min={1}
-                step="100"
-                className="erp-num h-10 rounded-xl border-slate-300"
-                {...register("capacityLiter", {
-                  setValueAs: (v) =>
-                    v === "" || Number.isNaN(Number(v)) ? 0 : Number(v),
-                })}
-              />
-              {errors.capacityLiter && (
-                <p className="text-xs text-rose-600">{errors.capacityLiter.message}</p>
-              )}
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="veh-type" className="text-xs font-semibold text-slate-700">
-              Jenis Kendaraan <span className="text-rose-500">*</span>
-            </Label>
-            <Input
-              id="veh-type"
-              placeholder="TRUK TANGKI / MOBIL TANGKI 8000L"
-              className="h-10 rounded-xl border-slate-300 uppercase"
-              {...register("vehicleType")}
-            />
-            {errors.vehicleType && (
-              <p className="text-xs text-rose-600">{errors.vehicleType.message}</p>
+          <EnterpriseDialogBody>
+            {errors.root && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
+                {errors.root.message}
+              </div>
             )}
-          </div>
 
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-4 py-3">
-            <label className="inline-flex cursor-pointer items-center gap-2.5 text-xs font-medium text-slate-700">
-              <input
-                type="checkbox"
-                className="h-4 w-4 rounded border-slate-300 accent-slate-900"
-                {...register("isActive")}
+            <FormSection
+              step={1}
+              title="Identitas & Kapasitas Tangki"
+              description="Kapasitas menjadi batas acuan meteran muatan saat penerbitan Surat Jalan"
+            >
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                <FieldGroup
+                  htmlFor="veh-plate"
+                  label="Nomor Polisi"
+                  required
+                  error={errors.plateNumber?.message}
+                >
+                  <input
+                    id="veh-plate"
+                    placeholder="BN 8462 PX"
+                    className={`${enterpriseInputClass} erp-num font-bold uppercase`}
+                    {...register("plateNumber")}
+                  />
+                </FieldGroup>
+
+                <FieldGroup
+                  htmlFor="veh-cap"
+                  label="Kapasitas Tangki"
+                  required
+                  error={errors.capacityLiter?.message}
+                >
+                  <InputWithAdornment suffix="Liter">
+                    <input
+                      id="veh-cap"
+                      type="number"
+                      min={1}
+                      step="100"
+                      className="erp-num h-full w-full bg-transparent px-3 text-sm font-bold text-slate-900 focus:outline-none"
+                      {...register("capacityLiter", {
+                        setValueAs: (v) =>
+                          v === "" || Number.isNaN(Number(v)) ? 0 : Number(v),
+                      })}
+                    />
+                  </InputWithAdornment>
+                </FieldGroup>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10.5px] font-semibold text-slate-400">
+                  Preset kapasitas:
+                </span>
+                {[5000, 8000, 10000, 16000].map((vol) => (
+                  <button
+                    key={vol}
+                    type="button"
+                    onClick={() =>
+                      setValue("capacityLiter", vol, {
+                        shouldDirty: true,
+                        shouldValidate: true,
+                      })
+                    }
+                    className={`erp-num rounded-md border px-2 py-0.5 text-[10.5px] font-semibold transition ${
+                      watchedCap === vol
+                        ? "border-slate-900 bg-slate-900 text-white"
+                        : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                    }`}
+                  >
+                    {formatNumber(vol)} L
+                  </button>
+                ))}
+              </div>
+
+              <FieldGroup
+                htmlFor="veh-type"
+                label="Jenis Kendaraan"
+                required
+                error={errors.vehicleType?.message}
+              >
+                <div className="space-y-1.5">
+                  <input
+                    id="veh-type"
+                    placeholder="TRUK TANGKI / MOBIL TANGKI 8000L"
+                    className={`${enterpriseInputClass} uppercase`}
+                    {...register("vehicleType")}
+                  />
+                  <div className="flex flex-wrap gap-1">
+                    {["TRUK TANGKI", "MOBIL TANGKI", "TRUK TANGKI SKID"].map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() =>
+                          setValue("vehicleType", t, {
+                            shouldDirty: true,
+                            shouldValidate: true,
+                          })
+                        }
+                        className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-600 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900"
+                      >
+                        {t}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </FieldGroup>
+            </FormSection>
+
+            <FormSection
+              step={2}
+              title="Status Kesiapan Armada"
+              description="Nonaktifkan sementara jika armada sedang perbaikan/docking"
+            >
+              <ToggleSwitchCard
+                title="Armada Aktif & Siap Beroperasi"
+                description="Armada nonaktif disembunyikan dari daftar pilihan saat membuat DO baru."
+                checked={Boolean(watchedActive)}
+                tone="emerald"
+                onChange={(next) =>
+                  setValue("isActive", next, { shouldDirty: true })
+                }
               />
-              <span>Armada aktif dan siap beroperasi</span>
-            </label>
-          </div>
+            </FormSection>
+          </EnterpriseDialogBody>
 
-          <DialogFooter className="gap-2 pt-2">
+          <EnterpriseDialogFooter
+            leftSlot={
+              <span className="erp-num font-semibold text-slate-700">
+                {watchedPlate.trim().toUpperCase() || "NOPOL"} ·{" "}
+                {formatLiter(watchedCap)}
+              </span>
+            }
+          >
             <Button
               type="button"
               variant="outline"
               onClick={() => onOpenChange(false)}
-              className="rounded-xl border-slate-300"
+              className="h-10 w-full rounded-xl border-slate-300 px-4 text-xs font-semibold sm:h-9 sm:w-auto"
             >
               Batal
             </Button>
             <Button
               type="submit"
               disabled={isSubmitting}
-              className="rounded-xl bg-slate-900 text-white hover:bg-slate-800"
+              className="h-10 w-full rounded-xl bg-slate-900 px-5 text-xs font-semibold text-white hover:bg-slate-800 sm:h-9 sm:w-auto"
             >
               {isSubmitting
                 ? "Menyimpan..."
@@ -215,7 +294,7 @@ export function VehicleFormDialog({
                   ? "Simpan Perubahan"
                   : "Simpan Armada"}
             </Button>
-          </DialogFooter>
+          </EnterpriseDialogFooter>
         </form>
       </DialogContent>
     </Dialog>
@@ -246,8 +325,10 @@ export function DriverFormDialog({
 
   const {
     register,
+    control,
     handleSubmit,
     reset,
+    setValue,
     setError,
     formState: { errors, isSubmitting },
   } = useForm<DriverFormValues>({
@@ -259,6 +340,8 @@ export function DriverFormDialog({
       isActive: true,
     },
   });
+
+  const watchedActive = useWatch({ control, name: "isActive" });
 
   useEffect(() => {
     if (!open) return;
@@ -308,89 +391,101 @@ export function DriverFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="rounded-2xl border-slate-200 bg-white sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle className="text-lg font-bold tracking-tight text-slate-900">
-            {isEdit ? "Edit Data Pengemudi" : "Tambah Pengemudi Baru"}
-          </DialogTitle>
-          <DialogDescription className="text-xs text-slate-500">
-            Nama pengemudi akan dipilih pada Surat Jalan (Delivery Order) dan tercetak
-            di kolom tanda tangan supir.
-          </DialogDescription>
-        </DialogHeader>
+      <DialogContent
+        showCloseButton={false}
+        className="flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg"
+      >
+        <form
+          onSubmit={handleSubmit(onSubmit)}
+          className="flex min-h-0 flex-1 flex-col"
+          noValidate
+        >
+          <EnterpriseDialogHeader
+            icon={UserCheck}
+            tone={isEdit ? "blue" : "slate"}
+            title={isEdit ? "Edit Data Pengemudi" : "Tambah Pengemudi Baru"}
+            subtitle="Nama pengemudi dipilih pada Delivery Order (DO) dan tercetak di kolom tanda tangan supir."
+            badge={isEdit ? "Edit Supir" : "Supir Baru"}
+            badgeTone={isEdit ? "blue" : "emerald"}
+          />
 
-        {errors.root && (
-          <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
-            {errors.root.message}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
-          <div className="space-y-1.5">
-            <Label htmlFor="drv-name" className="text-xs font-semibold text-slate-700">
-              Nama Pengemudi <span className="text-rose-500">*</span>
-            </Label>
-            <Input
-              id="drv-name"
-              placeholder="ADUL / BUDI SANTOSO"
-              className="h-10 rounded-xl border-slate-300 uppercase"
-              {...register("name")}
-            />
-            {errors.name && (
-              <p className="text-xs text-rose-600">{errors.name.message}</p>
+          <EnterpriseDialogBody>
+            {errors.root && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
+                {errors.root.message}
+              </div>
             )}
-          </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="drv-phone" className="text-xs font-semibold text-slate-700">
-                No. Telepon / WhatsApp
-              </Label>
-              <Input
-                id="drv-phone"
-                placeholder="0812-xxxx-xxxx"
-                className="erp-num h-10 rounded-xl border-slate-300"
-                {...register("phone")}
+            <FormSection
+              step={1}
+              title="Identitas & Legalitas Pengemudi"
+              description="Pastikan nomor kontak aktif untuk koordinasi bongkar muat di lapangan"
+            >
+              <FieldGroup
+                htmlFor="drv-name"
+                label="Nama Pengemudi"
+                required
+                error={errors.name?.message}
+              >
+                <input
+                  id="drv-name"
+                  placeholder="ADUL / BUDI SANTOSO"
+                  className={`${enterpriseInputClass} uppercase`}
+                  {...register("name")}
+                />
+              </FieldGroup>
+
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                <FieldGroup htmlFor="drv-phone" label="No. Telepon / WhatsApp">
+                  <input
+                    id="drv-phone"
+                    placeholder="0812-xxxx-xxxx"
+                    className={`${enterpriseInputClass} erp-num`}
+                    {...register("phone")}
+                  />
+                </FieldGroup>
+
+                <FieldGroup htmlFor="drv-sim" label="Nomor SIM (B1 / B2)">
+                  <input
+                    id="drv-sim"
+                    placeholder="Opsional"
+                    className={`${enterpriseInputClass} erp-num uppercase`}
+                    {...register("licenseNumber")}
+                  />
+                </FieldGroup>
+              </div>
+            </FormSection>
+
+            <FormSection
+              step={2}
+              title="Status Penugasan"
+              description="Nonaktifkan bila pengemudi sedang cuti panjang atau sudah tidak aktif"
+            >
+              <ToggleSwitchCard
+                title="Pengemudi Aktif Bertugas"
+                description="Hanya pengemudi aktif yang muncul pada dropdown penerbitan Surat Jalan."
+                checked={Boolean(watchedActive)}
+                tone="emerald"
+                onChange={(next) =>
+                  setValue("isActive", next, { shouldDirty: true })
+                }
               />
-            </div>
+            </FormSection>
+          </EnterpriseDialogBody>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="drv-sim" className="text-xs font-semibold text-slate-700">
-                Nomor SIM (B1 / B2)
-              </Label>
-              <Input
-                id="drv-sim"
-                placeholder="Opsional"
-                className="erp-num h-10 rounded-xl border-slate-300 uppercase"
-                {...register("licenseNumber")}
-              />
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-4 py-3">
-            <label className="inline-flex cursor-pointer items-center gap-2.5 text-xs font-medium text-slate-700">
-              <input
-                type="checkbox"
-                className="h-4 w-4 rounded border-slate-300 accent-slate-900"
-                {...register("isActive")}
-              />
-              <span>Pengemudi aktif bertugas</span>
-            </label>
-          </div>
-
-          <DialogFooter className="gap-2 pt-2">
+          <EnterpriseDialogFooter>
             <Button
               type="button"
               variant="outline"
               onClick={() => onOpenChange(false)}
-              className="rounded-xl border-slate-300"
+              className="h-10 w-full rounded-xl border-slate-300 px-4 text-xs font-semibold sm:h-9 sm:w-auto"
             >
               Batal
             </Button>
             <Button
               type="submit"
               disabled={isSubmitting}
-              className="rounded-xl bg-slate-900 text-white hover:bg-slate-800"
+              className="h-10 w-full rounded-xl bg-slate-900 px-5 text-xs font-semibold text-white hover:bg-slate-800 sm:h-9 sm:w-auto"
             >
               {isSubmitting
                 ? "Menyimpan..."
@@ -398,7 +493,7 @@ export function DriverFormDialog({
                   ? "Simpan Perubahan"
                   : "Simpan Pengemudi"}
             </Button>
-          </DialogFooter>
+          </EnterpriseDialogFooter>
         </form>
       </DialogContent>
     </Dialog>

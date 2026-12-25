@@ -1,4 +1,6 @@
 "use client";
+import { ConfirmDialog } from "@/components/layout/ConfirmDialog";
+import { Trash2 as ConfirmTrashIcon } from "lucide-react";
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -40,14 +42,6 @@ import {
 import { RoleFormDialog } from "@/components/users/RoleFormDialog";
 import { AuditLogTab } from "@/components/users/AuditLogTab";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 
 type GovernanceTab = "users" | "roles" | "audit";
@@ -757,41 +751,26 @@ export default function UsersGovernancePage() {
       />
 
       {/* Dialog Konfirmasi Hapus Custom Role */}
-      <Dialog
+      <ConfirmDialog
         open={Boolean(deletingRole)}
         onOpenChange={(open) => !open && setDeletingRole(null)}
-      >
-        <DialogContent className="rounded-2xl border-slate-200 bg-white sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold text-slate-900">
-              Hapus Custom Role?
-            </DialogTitle>
-            <DialogDescription className="text-xs leading-relaxed text-slate-600">
-              Custom role <strong className="text-slate-900">{deletingRole?.name}</strong>{" "}
-              ({deletingRole?.code}) akan dihapus permanen. Pastikan sudah tidak ada
-              user yang memakai role ini.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setDeletingRole(null)}
-              className="rounded-xl border-slate-300"
-            >
-              Batal
-            </Button>
-            <Button
-              type="button"
-              disabled={isDeletingRole}
-              onClick={handleDeleteRole}
-              className="rounded-xl bg-rose-600 text-white hover:bg-rose-700"
-            >
-              {isDeletingRole ? "Menghapus..." : "Ya, Hapus Role"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        icon={ConfirmTrashIcon}
+        tone="rose"
+        title="Hapus Custom Role?"
+        subtitle="Aksi permanen pada matriks hak akses"
+        badge={deletingRole?.code}
+        description={
+          <>
+            Custom role <strong className="text-slate-900">{deletingRole?.name}</strong> (
+            <code className="erp-num">{deletingRole?.code}</code>) akan dihapus permanen.
+            Pastikan sudah tidak ada user yang memakai role ini.
+          </>
+        }
+        confirmLabel="Ya, Hapus Role"
+        confirmLoadingLabel="Menghapus..."
+        isLoading={isDeletingRole}
+        onConfirm={handleDeleteRole}
+      />
     </div>
   );
 }

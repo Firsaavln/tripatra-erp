@@ -6,7 +6,15 @@ import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
-import { CheckSquare, Plus, Square, Trash2, Truck } from "lucide-react";
+import {
+  CheckCheck,
+  CheckSquare,
+  Plus,
+  Receipt,
+  Square,
+  Trash2,
+  Truck,
+} from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { formatDateId, formatLiter, formatRupiah } from "@/lib/format";
 import type {
@@ -15,24 +23,26 @@ import type {
   UnbilledDeliveryOrderOption,
   UpsertInvoicePayload,
 } from "@/types/invoices";
-import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+  EnterpriseDialogBody,
+  EnterpriseDialogFooter,
+  EnterpriseDialogHeader,
+  FieldGroup,
+  FormSection,
+  InputWithAdornment,
+  SegmentedControl,
+  enterpriseInputClass,
+  enterpriseSelectClass,
+} from "@/components/layout/FormPrimitives";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 
 const lineSchema = z.object({
   deliveryOrderId: z.number().int().nullable(),
   productId: z.number().int().min(1, "Pilih produk BBM."),
   descriptionSnapshot: z.string().trim().min(2, "Deskripsi wajib diisi.").max(250),
-  qtyLiter: z.number().min(0.01, "Volume > 0."),
-  inputPrice: z.number().min(0, "Harga >= 0."),
+  qtyLiter: z.number().min(0.01, "Volume harus > 0."),
+  inputPrice: z.number().min(0.01, "Harga harus > 0."),
 });
 
 const invoiceSchema = z.object({
@@ -187,7 +197,6 @@ export function InvoiceFormDialog({
     });
   }, [open, isEdit, existingDetail, options, reset]);
 
-  // DO belum ditagih milik customer yang sedang dipilih
   const customerUnbilledDos = useMemo(() => {
     if (!options || !watchedCustomerId) return [];
     return options.unbilledDeliveryOrders.filter(
@@ -203,14 +212,14 @@ export function InvoiceFormDialog({
     return set;
   }, [watchedItems]);
 
-  // Kalkulasi Live DPP, PPN, & Total (selaras dengan InvoiceCalculationService)
   const liveTotals = useMemo(() => {
     const items = watchedItems ?? [];
     const divisor = 1 + (Number(watchedPpnRate) || 0) / 100;
 
     if (watchedTaxMode === "inclusive") {
       const sumGross = items.reduce(
-        (acc, it) => acc + Math.round((Number(it.qtyLiter) || 0) * (Number(it.inputPrice) || 0)),
+        (acc, it) =>
+          acc + Math.round((Number(it.qtyLiter) || 0) * (Number(it.inputPrice) || 0)),
         0
       );
       const dpp = divisor > 0 ? Math.round(sumGross / divisor) : sumGross;
@@ -219,7 +228,8 @@ export function InvoiceFormDialog({
     }
 
     const sumDpp = items.reduce(
-      (acc, it) => acc + Math.round((Number(it.qtyLiter) || 0) * (Number(it.inputPrice) || 0)),
+      (acc, it) =>
+        acc + Math.round((Number(it.qtyLiter) || 0) * (Number(it.inputPrice) || 0)),
       0
     );
     const ppn = Math.round(sumDpp * ((Number(watchedPpnRate) || 0) / 100));
@@ -230,7 +240,8 @@ export function InvoiceFormDialog({
     const cust = options?.customers.find((c) => c.id === customerId);
     if (!cust) return;
     const invDate = getValues("invoiceDate") || todayIso();
-    const tempoDays = cust.defaultPaymentTerm === "TEMPO" ? cust.defaultTempoDays || 14 : 0;
+    const tempoDays =
+      cust.defaultPaymentTerm === "TEMPO" ? cust.defaultTempoDays || 14 : 0;
 
     setValue("dueDate", addDaysIso(invDate, tempoDays));
     setValue(
@@ -240,11 +251,22 @@ export function InvoiceFormDialog({
         : "Cash On Delivery / Transfer Via Bank"
     );
 
-    // Bersihkan item yang sebelumnya terikat ke DO milik customer lain
     const remaining = getValues("items").filter((i) => !i.deliveryOrderId);
     if (remaining.length !== getValues("items").length) {
       replace(remaining);
     }
+  };
+
+  const applyQuickDueDays = (days: number) => {
+    const invDate = getValues("invoiceDate") || todayIso();
+    setValue("dueDate", addDaysIso(invDate, days), { shouldDirty: true });
+    setValue(
+      "paymentMethod",
+      days === 0
+        ? "Cash On Delivery / Transfer Via Bank"
+        : `Tempo ${days} Hari / Transfer Via Bank`,
+      { shouldDirty: true }
+    );
   };
 
   const handleToggleDo = (doOpt: UnbilledDeliveryOrderOption) => {
@@ -256,7 +278,6 @@ export function InvoiceFormDialog({
       return;
     }
 
-    // Jika baris awal masih placeholder manual tanpa DO (1 baris default), gantikan agar rapi
     const nextLine = {
       deliveryOrderId: doOpt.id,
       productId: doOpt.productId,
@@ -265,11 +286,7 @@ export function InvoiceFormDialog({
       inputPrice: doOpt.suggestedUnitPrice,
     };
 
-    if (
-      current.length === 1 &&
-      !current[0].deliveryOrderId &&
-      !isEdit
-    ) {
+    if (current.length === 1 && !current[0].deliveryOrderId && !isEdit) {
       replace([nextLine]);
     } else {
       append(nextLine);
@@ -280,6 +297,26 @@ export function InvoiceFormDialog({
     }
     if (!getValues("quotationId") && doOpt.quotationId) {
       setValue("quotationId", doOpt.quotationId);
+    }
+  };
+
+  const handleSelectAllDos = () => {
+    if (customerUnbilledDos.length === 0) return;
+    const allLines = customerUnbilledDos.map((doOpt) => ({
+      deliveryOrderId: doOpt.id,
+      productId: doOpt.productId,
+      descriptionSnapshot: `${doOpt.fuelTypeSnapshot} — DO ${doOpt.doNo} (${doOpt.plateNumberSnapshot})`,
+      qtyLiter: doOpt.qtyLiter,
+      inputPrice: doOpt.suggestedUnitPrice,
+    }));
+    const manualLines = getValues("items").filter(
+      (i) => !i.deliveryOrderId && (isEdit || selectedDoIds.size > 0)
+    );
+    replace([...manualLines, ...allLines]);
+
+    const firstWithPo = customerUnbilledDos.find((d) => d.poNo);
+    if (!getValues("poNo") && firstWithPo?.poNo) {
+      setValue("poNo", firstWithPo.poNo);
     }
   };
 
@@ -348,390 +385,467 @@ export function InvoiceFormDialog({
     }
   };
 
+  const docNoBadge = isEdit
+    ? existingDetail?.invoiceNo ?? "..."
+    : options?.nextInvoiceNoPreview ?? "Auto-Number";
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto rounded-2xl border-slate-200 bg-white sm:max-w-4xl">
-        <DialogHeader>
-          <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
-            <DialogTitle className="text-lg font-bold tracking-tight text-slate-900">
-              {isEdit ? "Edit Invoice Tagihan" : "Terbitkan Invoice Baru"}
-            </DialogTitle>
-            <span className="erp-num rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-700">
-              {isEdit
-                ? existingDetail?.invoiceNo ?? "..."
-                : options?.nextInvoiceNoPreview ?? "Auto-Number"}
-            </span>
-          </div>
-          <DialogDescription className="text-xs text-slate-500">
-            Tarik satu atau beberapa Delivery Order yang belum ditagih, lalu hitung DPP,
-            PPN 11%, dan Terbilang secara otomatis.
-          </DialogDescription>
-        </DialogHeader>
+      <DialogContent
+        showCloseButton={false}
+        className="flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl 3xl:max-w-5xl"
+      >
+        <form
+          onSubmit={handleSubmit(onSubmit)}
+          className="flex min-h-0 flex-1 flex-col"
+          noValidate
+        >
+          <EnterpriseDialogHeader
+            icon={Receipt}
+            tone={isEdit ? "blue" : "slate"}
+            title={isEdit ? "Edit Invoice Tagihan" : "Terbitkan Invoice Baru"}
+            subtitle="Tarik satu atau beberapa Delivery Order belum ditagih, lalu hitung DPP, PPN 11%, dan Terbilang otomatis."
+            badge={docNoBadge}
+            badgeTone="blue"
+          />
 
-        {errors.root && (
-          <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
-            {errors.root.message}
-          </div>
-        )}
+          <EnterpriseDialogBody>
+            {errors.root && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
+                {errors.root.message}
+              </div>
+            )}
 
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
-          {/* Customer, Tanggal & Jatuh Tempo */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
-            <div className="space-y-1.5 sm:col-span-6">
-              <Label htmlFor="inv-cust" className="text-xs font-semibold text-slate-700">
-                Customer Tertagih <span className="text-rose-500">*</span>
-              </Label>
-              <select
-                id="inv-cust"
-                className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
-                {...register("customerId", {
-                  setValueAs: (v) => Number(v) || 0,
-                  onChange: (e) => handleCustomerChange(Number(e.target.value) || 0),
-                })}
-              >
-                <option value={0}>— Pilih Customer —</option>
-                {(options?.customers ?? []).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.code})
-                  </option>
-                ))}
-              </select>
-              {errors.customerId && (
-                <p className="text-xs text-rose-600">{errors.customerId.message}</p>
-              )}
-            </div>
+            {/* Section 1: Customer & Jadwal Tagihan */}
+            <FormSection
+              step={1}
+              title="Customer & Jadwal Jatuh Tempo"
+              description="Tanggal jatuh tempo otomatis menyesuaikan termin default customer"
+              actions={
+                <div className="flex flex-wrap items-center gap-1">
+                  {[
+                    { label: "COD", days: 0 },
+                    { label: "+7 Hr", days: 7 },
+                    { label: "+14 Hr", days: 14 },
+                    { label: "+30 Hr", days: 30 },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => applyQuickDueDays(preset.days)}
+                      className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[10.5px] font-semibold text-slate-600 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              }
+            >
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-12">
+                <FieldGroup
+                  htmlFor="inv-cust"
+                  label="Customer Tertagih"
+                  required
+                  error={errors.customerId?.message}
+                  className="sm:col-span-6"
+                >
+                  <select
+                    id="inv-cust"
+                    className={enterpriseSelectClass}
+                    {...register("customerId", {
+                      setValueAs: (v) => Number(v) || 0,
+                      onChange: (e) => handleCustomerChange(Number(e.target.value) || 0),
+                    })}
+                  >
+                    <option value={0}>— Pilih Customer —</option>
+                    {(options?.customers ?? []).map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.code})
+                      </option>
+                    ))}
+                  </select>
+                </FieldGroup>
 
-            <div className="space-y-1.5 sm:col-span-3">
-              <Label htmlFor="inv-date" className="text-xs font-semibold text-slate-700">
-                Tanggal Invoice <span className="text-rose-500">*</span>
-              </Label>
-              <Input
-                id="inv-date"
-                type="date"
-                className="erp-num h-10 rounded-xl border-slate-300"
-                {...register("invoiceDate")}
-              />
-            </div>
+                <FieldGroup
+                  htmlFor="inv-date"
+                  label="Tanggal Invoice"
+                  required
+                  error={errors.invoiceDate?.message}
+                  className="sm:col-span-3"
+                >
+                  <input
+                    id="inv-date"
+                    type="date"
+                    className={`${enterpriseInputClass} erp-num`}
+                    {...register("invoiceDate")}
+                  />
+                </FieldGroup>
 
-            <div className="space-y-1.5 sm:col-span-3">
-              <Label htmlFor="inv-due" className="text-xs font-semibold text-slate-700">
-                Jatuh Tempo <span className="text-rose-500">*</span>
-              </Label>
-              <Input
-                id="inv-due"
-                type="date"
-                className="erp-num h-10 rounded-xl border-slate-300"
-                {...register("dueDate")}
-              />
-            </div>
-          </div>
+                <FieldGroup
+                  htmlFor="inv-due"
+                  label="Jatuh Tempo"
+                  required
+                  error={errors.dueDate?.message}
+                  className="sm:col-span-3"
+                >
+                  <input
+                    id="inv-due"
+                    type="date"
+                    className={`${enterpriseInputClass} erp-num`}
+                    {...register("dueDate")}
+                  />
+                </FieldGroup>
+              </div>
+            </FormSection>
 
-          {/* PO, Metode Pembayaran & Pajak */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
-            <div className="space-y-1.5 sm:col-span-3">
-              <Label htmlFor="inv-po" className="text-xs font-semibold text-slate-700">
-                No. PO Customer
-              </Label>
-              <Input
-                id="inv-po"
-                placeholder="PO-2026-001"
-                className="erp-num h-10 rounded-xl border-slate-300 uppercase"
-                {...register("poNo")}
-              />
-            </div>
+            {/* Section 2: Skema Pajak & Referensi */}
+            <FormSection
+              step={2}
+              title="Skema Pajak (PPN) & Referensi"
+              description="Pilih apakah harga per liter sudah termasuk PPN atau belum"
+            >
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-12">
+                <div className="space-y-1.5 sm:col-span-8">
+                  <span className="block text-xs font-semibold text-slate-700">
+                    Mode Perhitungan Pajak
+                  </span>
+                  <SegmentedControl
+                    value={watchedTaxMode ?? "inclusive"}
+                    onChange={(next) =>
+                      setValue("taxMode", next, { shouldDirty: true })
+                    }
+                    options={[
+                      {
+                        value: "inclusive",
+                        label: "Harga Termasuk PPN (Inclusive)",
+                        description: "DPP dihitung mundur dari harga kontrak",
+                      },
+                      {
+                        value: "exclusive",
+                        label: "Harga Belum PPN (Exclusive)",
+                        description: "PPN ditambahkan di atas harga DPP",
+                      },
+                    ]}
+                  />
+                </div>
 
-            <div className="space-y-1.5 sm:col-span-4">
-              <Label htmlFor="inv-method" className="text-xs font-semibold text-slate-700">
-                Metode Pembayaran
-              </Label>
-              <Input
-                id="inv-method"
-                className="h-10 rounded-xl border-slate-300"
-                {...register("paymentMethod")}
-              />
-            </div>
-
-            <div className="space-y-1.5 sm:col-span-3">
-              <Label htmlFor="inv-taxmode" className="text-xs font-semibold text-slate-700">
-                Skema Harga Pajak
-              </Label>
-              <select
-                id="inv-taxmode"
-                className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-900 focus:border-slate-900 focus:outline-none"
-                {...register("taxMode")}
-              >
-                <option value="inclusive">Harga Termasuk PPN (Inclusive)</option>
-                <option value="exclusive">Harga Belum PPN (Exclusive)</option>
-              </select>
-            </div>
-
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="inv-ppn" className="text-xs font-semibold text-slate-700">
-                PPN (%)
-              </Label>
-              <Input
-                id="inv-ppn"
-                type="number"
-                step="0.5"
-                min={0}
-                max={100}
-                className="erp-num h-10 rounded-xl border-slate-300"
-                {...register("ppnRate", {
-                  setValueAs: (v) =>
-                    v === "" || Number.isNaN(Number(v)) ? 0 : Number(v),
-                })}
-              />
-            </div>
-          </div>
-
-          {/* Panel Tarik Multi-DO Belum Ditagih (Khusus Customer Terpilih) */}
-          {customerUnbilledDos.length > 0 && (
-            <div className="rounded-2xl border border-blue-200/80 bg-blue-50/45 p-3.5">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-900">
-                  <Truck className="h-4 w-4 text-blue-600" />
-                  Surat Jalan (DO) Belum Ditagih ({customerUnbilledDos.length} DO tersedia)
-                </span>
-                <span className="text-[11px] text-blue-700">
-                  Klik untuk menarik ke rincian tagihan
-                </span>
+                <FieldGroup
+                  htmlFor="inv-ppn"
+                  label="Tarif PPN"
+                  error={errors.ppnRate?.message}
+                  className="sm:col-span-4"
+                >
+                  <InputWithAdornment suffix="%">
+                    <input
+                      id="inv-ppn"
+                      type="number"
+                      step="0.5"
+                      min={0}
+                      max={100}
+                      className="erp-num h-full w-full bg-transparent px-3 text-sm font-bold text-slate-900 focus:outline-none"
+                      {...register("ppnRate", {
+                        setValueAs: (v) =>
+                          v === "" || Number.isNaN(Number(v)) ? 0 : Number(v),
+                      })}
+                    />
+                  </InputWithAdornment>
+                </FieldGroup>
               </div>
 
-              <div className="grid max-h-40 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
-                {customerUnbilledDos.map((doOpt) => {
-                  const checked = selectedDoIds.has(doOpt.id);
-                  return (
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-12">
+                <FieldGroup
+                  htmlFor="inv-po"
+                  label="No. PO Customer"
+                  className="sm:col-span-4"
+                >
+                  <input
+                    id="inv-po"
+                    placeholder="PO-2026-001"
+                    className={`${enterpriseInputClass} erp-num uppercase`}
+                    {...register("poNo")}
+                  />
+                </FieldGroup>
+
+                <FieldGroup
+                  htmlFor="inv-method"
+                  label="Metode Pembayaran"
+                  required
+                  error={errors.paymentMethod?.message}
+                  className="sm:col-span-8"
+                >
+                  <input
+                    id="inv-method"
+                    className={enterpriseInputClass}
+                    {...register("paymentMethod")}
+                  />
+                </FieldGroup>
+              </div>
+            </FormSection>
+
+            {/* Section 3: Tarik Multi-DO & Rincian Item */}
+            <FormSection
+              step={3}
+              title="Rincian Item & Tarik Multi-DO"
+              description={`Harga satuan mengikuti mode ${
+                watchedTaxMode === "inclusive" ? "Termasuk PPN" : "Belum PPN"
+              }`}
+              actions={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleAddManualLine}
+                  className="h-8 gap-1 rounded-xl border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Item Manual
+                </Button>
+              }
+            >
+              {/* Panel Tarik DO Belum Ditagih */}
+              {customerUnbilledDos.length > 0 && (
+                <div className="rounded-xl border border-blue-200/90 bg-blue-50/50 p-3.5">
+                  <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-900">
+                      <Truck className="h-4 w-4 text-blue-600" />
+                      DO Belum Ditagih ({customerUnbilledDos.length} tersedia)
+                    </span>
                     <button
-                      key={doOpt.id}
                       type="button"
-                      onClick={() => handleToggleDo(doOpt)}
-                      className={`flex items-start gap-2.5 rounded-xl border p-2.5 text-left transition ${
-                        checked
-                          ? "border-blue-500 bg-white ring-2 ring-blue-500/15"
-                          : "border-slate-200/90 bg-white/80 hover:border-blue-300"
-                      }`}
+                      onClick={handleSelectAllDos}
+                      className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-blue-700 ring-1 ring-inset ring-blue-200 transition hover:bg-blue-50"
                     >
-                      {checked ? (
-                        <CheckSquare className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
-                      ) : (
-                        <Square className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="erp-num truncate text-xs font-bold text-slate-900">
-                            {doOpt.doNo}
-                          </span>
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
-                              doOpt.status === "delivered"
-                                ? "bg-emerald-50 text-emerald-700"
-                                : "bg-amber-50 text-amber-700"
-                            }`}
-                          >
-                            {doOpt.status === "delivered" ? "Diterima" : "Dikirim"}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 text-[11px] text-slate-600">
-                          {formatDateId(doOpt.sentDate)} &middot;{" "}
-                          <strong className="erp-num text-slate-800">
-                            {formatLiter(doOpt.qtyLiter)}
-                          </strong>{" "}
-                          &middot; {doOpt.plateNumberSnapshot}
-                        </p>
-                      </div>
+                      <CheckCheck className="h-3.5 w-3.5" />
+                      Tarik Semua DO
                     </button>
+                  </div>
+
+                  <div className="erp-scroll grid max-h-44 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+                    {customerUnbilledDos.map((doOpt) => {
+                      const checked = selectedDoIds.has(doOpt.id);
+                      return (
+                        <button
+                          key={doOpt.id}
+                          type="button"
+                          onClick={() => handleToggleDo(doOpt)}
+                          className={`flex items-start gap-2.5 rounded-xl border p-2.5 text-left transition ${
+                            checked
+                              ? "border-blue-600 bg-white ring-2 ring-blue-500/15"
+                              : "border-slate-200/90 bg-white/85 hover:border-blue-300"
+                          }`}
+                        >
+                          {checked ? (
+                            <CheckSquare className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
+                          ) : (
+                            <Square className="mt-0.5 h-4 w-4 shrink-0 text-slate-300" />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="erp-num truncate text-xs font-bold text-slate-900">
+                                {doOpt.doNo}
+                              </span>
+                              <span
+                                className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                                  doOpt.status === "delivered"
+                                    ? "bg-emerald-50 text-emerald-700"
+                                    : "bg-amber-50 text-amber-700"
+                                }`}
+                              >
+                                {doOpt.status === "delivered" ? "Diterima" : "Dikirim"}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-[11px] text-slate-600">
+                              {formatDateId(doOpt.sentDate)} &middot;{" "}
+                              <strong className="erp-num text-slate-800">
+                                {formatLiter(doOpt.qtyLiter)}
+                              </strong>{" "}
+                              &middot; {doOpt.plateNumberSnapshot}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {errors.items?.root && (
+                <p className="text-xs font-medium text-rose-600">
+                  {errors.items.root.message}
+                </p>
+              )}
+
+              {/* Daftar Baris Item */}
+              <div className="space-y-3">
+                {fields.map((field, index) => {
+                  const lineVal = watchedItems?.[index];
+                  const lineTotal = Math.round(
+                    (Number(lineVal?.qtyLiter) || 0) * (Number(lineVal?.inputPrice) || 0)
+                  );
+                  const lineErr = errors.items?.[index];
+
+                  return (
+                    <div
+                      key={field.id}
+                      className="rounded-xl border border-slate-200/90 bg-slate-50/50 p-3.5"
+                    >
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                        <FieldGroup
+                          label="Produk BBM"
+                          className="sm:col-span-3"
+                          error={lineErr?.productId?.message}
+                        >
+                          <select
+                            className={`${enterpriseSelectClass} h-9 text-xs`}
+                            {...register(`items.${index}.productId`, {
+                              setValueAs: (v) => Number(v) || 0,
+                              onChange: (e) =>
+                                handleProductChange(index, Number(e.target.value) || 0),
+                            })}
+                          >
+                            {(options?.products ?? []).map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name}
+                              </option>
+                            ))}
+                          </select>
+                        </FieldGroup>
+
+                        <FieldGroup
+                          label="Keterangan di Faktur"
+                          className="sm:col-span-4"
+                          error={lineErr?.descriptionSnapshot?.message}
+                        >
+                          <input
+                            className={`${enterpriseInputClass} h-9 text-xs`}
+                            {...register(`items.${index}.descriptionSnapshot`)}
+                          />
+                        </FieldGroup>
+
+                        <FieldGroup
+                          label="Volume"
+                          className="sm:col-span-2"
+                          error={lineErr?.qtyLiter?.message}
+                        >
+                          <InputWithAdornment suffix="L">
+                            <input
+                              type="number"
+                              step="1"
+                              min={0.01}
+                              className="erp-num h-full w-full bg-transparent px-2.5 text-xs font-bold text-slate-900 focus:outline-none"
+                              {...register(`items.${index}.qtyLiter`, {
+                                setValueAs: (v) =>
+                                  v === "" || Number.isNaN(Number(v)) ? 0 : Number(v),
+                              })}
+                            />
+                          </InputWithAdornment>
+                        </FieldGroup>
+
+                        <FieldGroup
+                          label="Harga / Liter"
+                          className="sm:col-span-3"
+                          error={lineErr?.inputPrice?.message}
+                        >
+                          <InputWithAdornment prefix="Rp">
+                            <input
+                              type="number"
+                              step="1"
+                              min={0.01}
+                              className="erp-num h-full w-full bg-transparent px-2.5 text-xs font-bold text-slate-900 focus:outline-none"
+                              {...register(`items.${index}.inputPrice`, {
+                                setValueAs: (v) =>
+                                  v === "" || Number.isNaN(Number(v)) ? 0 : Number(v),
+                              })}
+                            />
+                          </InputWithAdornment>
+                        </FieldGroup>
+                      </div>
+
+                      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-2 text-[11px]">
+                        <div className="flex items-center gap-2">
+                          <span className="erp-num text-slate-500">
+                            Subtotal Baris:{" "}
+                            <strong className="text-slate-900">
+                              {formatRupiah(lineTotal)}
+                            </strong>
+                          </span>
+                          {lineVal?.deliveryOrderId ? (
+                            <span className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 ring-1 ring-inset ring-blue-200/80">
+                              Terhubung DO
+                            </span>
+                          ) : null}
+                        </div>
+
+                        {fields.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => remove(index)}
+                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-rose-600 transition hover:bg-rose-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Hapus
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   );
                 })}
               </div>
-            </div>
-          )}
 
-          {/* Daftar Baris Item Tagihan */}
-          <div className="space-y-3 rounded-2xl border border-slate-200/90 bg-slate-50/60 p-4">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                  Rincian Item Tagihan
-                </p>
-                <p className="text-[11px] text-slate-500">
-                  Harga satuan mengikuti mode pajak ({watchedTaxMode === "inclusive" ? "Termasuk PPN" : "Belum PPN"})
-                </p>
+              <FieldGroup htmlFor="inv-notes" label="Catatan Faktur (Opsional)">
+                <input
+                  id="inv-notes"
+                  placeholder="Misal: Harap cantumkan nomor invoice pada berita transfer."
+                  className={enterpriseInputClass}
+                  {...register("notes")}
+                />
+              </FieldGroup>
+            </FormSection>
+          </EnterpriseDialogBody>
+
+          {/* Sticky Footer dengan Live Grand Total */}
+          <EnterpriseDialogFooter
+            leftSlot={
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <div>
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    DPP:{" "}
+                  </span>
+                  <strong className="erp-num text-xs text-slate-700">
+                    {formatRupiah(liveTotals.dpp)}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    PPN {watchedPpnRate}%:{" "}
+                  </span>
+                  <strong className="erp-num text-xs text-slate-700">
+                    {formatRupiah(liveTotals.ppn)}
+                  </strong>
+                </div>
+                <div className="rounded-lg bg-slate-900 px-2.5 py-1 text-white">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-300">
+                    Total:{" "}
+                  </span>
+                  <strong className="erp-num text-xs font-extrabold">
+                    {formatRupiah(liveTotals.total)}
+                  </strong>
+                </div>
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleAddManualLine}
-                className="h-8 gap-1 rounded-xl border-slate-300 bg-white text-xs font-semibold"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Tambah Item Manual
-              </Button>
-            </div>
-
-            {errors.items?.root && (
-              <p className="text-xs font-medium text-rose-600">
-                {errors.items.root.message}
-              </p>
-            )}
-
-            <div className="space-y-2.5">
-              {fields.map((field, index) => {
-                const lineVal = watchedItems?.[index];
-                const lineTotal = Math.round(
-                  (Number(lineVal?.qtyLiter) || 0) * (Number(lineVal?.inputPrice) || 0)
-                );
-
-                return (
-                  <div
-                    key={field.id}
-                    className="rounded-xl border border-slate-200 bg-white p-3 shadow-2xs"
-                  >
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                      <div className="space-y-1 sm:col-span-3">
-                        <Label className="text-[11px] font-semibold text-slate-600">
-                          Produk
-                        </Label>
-                        <select
-                          className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-900 focus:border-slate-900 focus:outline-none"
-                          {...register(`items.${index}.productId`, {
-                            setValueAs: (v) => Number(v) || 0,
-                            onChange: (e) =>
-                              handleProductChange(index, Number(e.target.value) || 0),
-                          })}
-                        >
-                          {(options?.products ?? []).map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div className="space-y-1 sm:col-span-4">
-                        <Label className="text-[11px] font-semibold text-slate-600">
-                          Keterangan di Faktur
-                        </Label>
-                        <Input
-                          className="h-9 rounded-lg border-slate-300 text-xs"
-                          {...register(`items.${index}.descriptionSnapshot`)}
-                        />
-                      </div>
-
-                      <div className="space-y-1 sm:col-span-2">
-                        <Label className="text-[11px] font-semibold text-slate-600">
-                          Volume (L)
-                        </Label>
-                        <Input
-                          type="number"
-                          step="1"
-                          min={0.01}
-                          className="erp-num h-9 rounded-lg border-slate-300 text-xs"
-                          {...register(`items.${index}.qtyLiter`, {
-                            setValueAs: (v) =>
-                              v === "" || Number.isNaN(Number(v)) ? 0 : Number(v),
-                          })}
-                        />
-                      </div>
-
-                      <div className="space-y-1 sm:col-span-3">
-                        <Label className="text-[11px] font-semibold text-slate-600">
-                          Harga / L (Rp)
-                        </Label>
-                        <Input
-                          type="number"
-                          step="1"
-                          min={0}
-                          className="erp-num h-9 rounded-lg border-slate-300 text-xs"
-                          {...register(`items.${index}.inputPrice`, {
-                            setValueAs: (v) =>
-                              v === "" || Number.isNaN(Number(v)) ? 0 : Number(v),
-                          })}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="mt-2 flex items-center justify-between border-t border-slate-100 pt-2 text-[11px]">
-                      <span className="erp-num text-slate-500">
-                        Subtotal Baris:{" "}
-                        <strong className="text-slate-900">{formatRupiah(lineTotal)}</strong>
-                        {lineVal?.deliveryOrderId ? (
-                          <span className="ml-2 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
-                            Terhubung DO
-                          </span>
-                        ) : null}
-                      </span>
-
-                      {fields.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => remove(index)}
-                          className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-rose-600 hover:bg-rose-50"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                          Hapus
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Ringkasan Kalkulasi Pajak Live */}
-            <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-3.5 sm:grid-cols-3">
-              <div>
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                  Dasar Pengenaan Pajak (DPP)
-                </p>
-                <p className="erp-num mt-0.5 text-sm font-bold text-slate-900">
-                  {formatRupiah(liveTotals.dpp)}
-                </p>
-              </div>
-              <div>
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                  PPN ({watchedPpnRate}%)
-                </p>
-                <p className="erp-num mt-0.5 text-sm font-bold text-slate-900">
-                  {formatRupiah(liveTotals.ppn)}
-                </p>
-              </div>
-              <div className="sm:text-right">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-blue-700">
-                  Grand Total Tagihan
-                </p>
-                <p className="erp-num mt-0.5 text-base font-extrabold text-slate-900">
-                  {formatRupiah(liveTotals.total)}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="inv-notes" className="text-xs font-semibold text-slate-700">
-              Catatan Faktur (Opsional)
-            </Label>
-            <Input
-              id="inv-notes"
-              placeholder="Misal: Harap cantumkan nomor invoice pada berita transfer."
-              className="h-10 rounded-xl border-slate-300"
-              {...register("notes")}
-            />
-          </div>
-
-          <DialogFooter className="gap-2 pt-2">
+            }
+          >
             <Button
               type="button"
               variant="outline"
               onClick={() => onOpenChange(false)}
-              className="rounded-xl border-slate-300"
+              className="h-10 w-full rounded-xl border-slate-300 px-4 text-xs font-semibold sm:h-9 sm:w-auto"
             >
               Batal
             </Button>
             <Button
               type="submit"
               disabled={isSubmitting}
-              className="rounded-xl bg-slate-900 text-white hover:bg-slate-800"
+              className="h-10 w-full rounded-xl bg-slate-900 px-5 text-xs font-semibold text-white hover:bg-slate-800 sm:h-9 sm:w-auto"
             >
               {isSubmitting
                 ? "Menyimpan..."
@@ -739,7 +853,7 @@ export function InvoiceFormDialog({
                   ? "Simpan Perubahan"
                   : "Terbitkan Invoice"}
             </Button>
-          </DialogFooter>
+          </EnterpriseDialogFooter>
         </form>
       </DialogContent>
     </Dialog>

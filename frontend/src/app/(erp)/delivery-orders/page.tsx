@@ -1,4 +1,7 @@
 "use client";
+import { EnterpriseDialogBody, EnterpriseDialogFooter, EnterpriseDialogHeader, FieldGroup, enterpriseInputClass } from "@/components/layout/FormPrimitives";
+import { ConfirmDialog } from "@/components/layout/ConfirmDialog";
+import { Archive as ConfirmArchiveIcon, PackageCheck as DoDeliverIcon } from "lucide-react";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -35,13 +38,7 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 
 const STATUS_META: Record<DeliveryOrderStatus, { label: string; badge: string }> = {
@@ -732,104 +729,98 @@ export default function DeliveryOrdersPage() {
         open={Boolean(deliveringDo)}
         onOpenChange={(open) => !open && setDeliveringDo(null)}
       >
-        <DialogContent className="rounded-2xl border-slate-200 bg-white sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold text-slate-900">
-              Konfirmasi Serah Terima BBM
-            </DialogTitle>
-            <DialogDescription className="text-xs leading-relaxed text-slate-600">
-              Catat tanggal dan nama penerima lapangan untuk{" "}
-              <strong className="erp-num text-slate-900">{deliveringDo?.doNo}</strong> (
-              {deliveringDo?.customerNameSnapshot}). Setelah berstatus{" "}
-              <strong>DITERIMA</strong>, dokumen terkunci untuk dasar penagihan Invoice.
-            </DialogDescription>
-          </DialogHeader>
+        <DialogContent
+          showCloseButton={false}
+          className="flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-md"
+        >
+          <form onSubmit={handleConfirmDelivered} className="flex min-h-0 flex-1 flex-col">
+            <EnterpriseDialogHeader
+              icon={DoDeliverIcon}
+              tone="emerald"
+              title="Konfirmasi Serah Terima BBM"
+              subtitle={deliveringDo?.customerNameSnapshot}
+              badge={deliveringDo?.doNo}
+              badgeTone="emerald"
+            />
 
-          <form onSubmit={handleConfirmDelivered} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="rec-date" className="text-xs font-semibold text-slate-700">
-                Tanggal Diterima
-              </Label>
-              <Input
-                id="rec-date"
-                type="date"
-                min={deliveringDo?.sentDate}
-                value={receivedDateInput}
-                onChange={(e) => setReceivedDateInput(e.target.value)}
-                required
-                className="erp-num h-10 rounded-xl border-slate-300"
-              />
-            </div>
+            <EnterpriseDialogBody>
+              <div className="space-y-4 rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5">
+                <div className="rounded-xl border border-emerald-200/90 bg-emerald-50/65 px-3.5 py-3 text-xs leading-relaxed text-emerald-950">
+                  Catat tanggal dan nama penerima lapangan untuk{" "}
+                  <strong className="erp-num">{deliveringDo?.doNo}</strong>. Setelah
+                  berstatus <strong>DITERIMA</strong>, dokumen terkunci sebagai dasar
+                  penagihan Invoice.
+                </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="rec-name" className="text-xs font-semibold text-slate-700">
-                Nama Penerima / Kepala Gudang (Opsional)
-              </Label>
-              <Input
-                id="rec-name"
-                value={receiverNameInput}
-                onChange={(e) => setReceiverNameInput(e.target.value)}
-                placeholder="Misal: HENDRA / SITE MANAGER"
-                className="h-10 rounded-xl border-slate-300 uppercase"
-              />
-            </div>
+                <FieldGroup htmlFor="rec-date" label="Tanggal Diterima" required>
+                  <input
+                    id="rec-date"
+                    type="date"
+                    min={deliveringDo?.sentDate}
+                    value={receivedDateInput}
+                    onChange={(e) => setReceivedDateInput(e.target.value)}
+                    required
+                    className={`${enterpriseInputClass} erp-num`}
+                  />
+                </FieldGroup>
 
-            <DialogFooter className="gap-2 pt-2">
+                <FieldGroup
+                  htmlFor="rec-name"
+                  label="Nama Penerima / Kepala Gudang"
+                  hint="Opsional — tercetak pada kolom tanda tangan Penerima di Surat Jalan A4"
+                >
+                  <input
+                    id="rec-name"
+                    value={receiverNameInput}
+                    onChange={(e) => setReceiverNameInput(e.target.value)}
+                    placeholder="Misal: HENDRA / SITE MANAGER"
+                    className={`${enterpriseInputClass} uppercase`}
+                  />
+                </FieldGroup>
+              </div>
+            </EnterpriseDialogBody>
+
+            <EnterpriseDialogFooter>
               <Button
                 type="button"
                 variant="outline"
                 onClick={() => setDeliveringDo(null)}
-                className="rounded-xl border-slate-300"
+                className="h-10 w-full rounded-xl border-slate-300 px-4 text-xs font-semibold sm:h-9 sm:w-auto"
               >
                 Batal
               </Button>
               <Button
                 type="submit"
                 disabled={isMutating}
-                className="rounded-xl bg-emerald-600 text-white hover:bg-emerald-700"
+                className="h-10 w-full rounded-xl bg-emerald-600 px-5 text-xs font-semibold text-white hover:bg-emerald-700 sm:h-9 sm:w-auto"
               >
                 {isMutating ? "Menyimpan..." : "Konfirmasi Diterima"}
               </Button>
-            </DialogFooter>
+            </EnterpriseDialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
       {/* Dialog Konfirmasi Arsip */}
-      <Dialog
+      <ConfirmDialog
         open={Boolean(archivingDo)}
         onOpenChange={(open) => !open && setArchivingDo(null)}
-      >
-        <DialogContent className="rounded-2xl border-slate-200 bg-white sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold text-slate-900">
-              Arsipkan Delivery Order?
-            </DialogTitle>
-            <DialogDescription className="text-xs leading-relaxed text-slate-600">
-              Surat Jalan <strong className="text-slate-900">{archivingDo?.doNo}</strong>{" "}
-              akan disembunyikan dari daftar operasional aktif.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setArchivingDo(null)}
-              className="rounded-xl border-slate-300"
-            >
-              Batal
-            </Button>
-            <Button
-              type="button"
-              disabled={isMutating}
-              onClick={handleConfirmArchive}
-              className="rounded-xl bg-rose-600 text-white hover:bg-rose-700"
-            >
-              {isMutating ? "Mengarsipkan..." : "Ya, Arsipkan"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        icon={ConfirmArchiveIcon}
+        tone="rose"
+        title="Arsipkan Delivery Order?"
+        subtitle="Surat jalan disembunyikan dari daftar aktif"
+        badge={archivingDo?.doNo}
+        description={
+          <>
+            Surat Jalan <strong className="erp-num text-slate-900">{archivingDo?.doNo}</strong>{" "}
+            akan disembunyikan dari daftar operasional aktif.
+          </>
+        }
+        confirmLabel="Ya, Arsipkan"
+        confirmLoadingLabel="Mengarsipkan..."
+        isLoading={isMutating}
+        onConfirm={handleConfirmArchive}
+      />
     </div>
   );
 }

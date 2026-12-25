@@ -5,6 +5,7 @@ import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
+import { TrendingUp } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { formatRupiah } from "@/lib/format";
 import type {
@@ -12,17 +13,18 @@ import type {
   FuelPriceHistoryItem,
   ProductItem,
 } from "@/types/master";
-import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+  EnterpriseDialogBody,
+  EnterpriseDialogFooter,
+  EnterpriseDialogHeader,
+  FieldGroup,
+  FormSection,
+  InputWithAdornment,
+  enterpriseInputClass,
+  enterpriseSelectClass,
+} from "@/components/layout/FormPrimitives";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 
 const fuelPriceSchema = z.object({
   productId: z.number().int().min(1, "Pilih produk BBM terlebih dahulu."),
@@ -75,8 +77,14 @@ export function FuelPriceFormDialog({
     },
   });
 
+  const watchedProductId = useWatch({ control, name: "productId" }) || 0;
   const watchedPrice = useWatch({ control, name: "priceInclTax" }) || 0;
   const watchedPpn = useWatch({ control, name: "ppnRate" }) || 0;
+
+  const selectedProduct = activeProducts.find((p) => p.id === watchedProductId);
+  const currentRefPrice = selectedProduct?.defaultPrice ?? 0;
+  const priceDelta = watchedPrice - currentRefPrice;
+
   const divisor = 1 + watchedPpn / 100;
   const liveDpp = divisor > 0 ? Math.round(watchedPrice / divisor) : watchedPrice;
   const livePpnAmount = Math.max(0, watchedPrice - liveDpp);
@@ -97,6 +105,13 @@ export function FuelPriceFormDialog({
       notes: "",
     });
   }, [open, defaultProductId, products, reset]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleProductChange = (nextId: number) => {
+    const prod = activeProducts.find((p) => p.id === nextId);
+    if (prod && prod.defaultPrice > 0) {
+      setValue("priceInclTax", prod.defaultPrice, { shouldDirty: true });
+    }
+  };
 
   const onSubmit = async (values: FuelPriceFormValues) => {
     const payload: CreateFuelPricePayload = {
@@ -125,168 +140,235 @@ export function FuelPriceFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="rounded-2xl border-slate-200 bg-white sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle className="text-lg font-bold tracking-tight text-slate-900">
-            Update Harga Acuan BBM
-          </DialogTitle>
-          <DialogDescription className="text-xs text-slate-500">
-            Catat harga berkala (tanggal 1 atau 15). Tanggal efektif terbaru otomatis
-            memperbarui harga acuan produk dan grafik Executive Dashboard.
-          </DialogDescription>
-        </DialogHeader>
+      <DialogContent
+        showCloseButton={false}
+        className="flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
+      >
+        <form
+          onSubmit={handleSubmit(onSubmit)}
+          className="flex min-h-0 flex-1 flex-col"
+          noValidate
+        >
+          <EnterpriseDialogHeader
+            icon={TrendingUp}
+            tone="amber"
+            title="Update Harga Acuan BBM"
+            subtitle="Catat harga periode berkala (tanggal 1 atau 15). Tanggal efektif terbaru otomatis memperbarui harga acuan & grafik Dashboard."
+            badge={selectedProduct?.code ?? "Harga Berkala"}
+            badgeTone="amber"
+          />
 
-        {errors.root && (
-          <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
-            {errors.root.message}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
-          <div className="space-y-1.5">
-            <Label htmlFor="fp-product" className="text-xs font-semibold text-slate-700">
-              Produk BBM <span className="text-rose-500">*</span>
-            </Label>
-            <select
-              id="fp-product"
-              className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
-              {...register("productId", {
-                setValueAs: (v) => Number(v) || 0,
-              })}
-            >
-              {activeProducts.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} ({p.code})
-                </option>
-              ))}
-            </select>
-            {errors.productId && (
-              <p className="text-xs text-rose-600">{errors.productId.message}</p>
-            )}
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <Label htmlFor="fp-date" className="text-xs font-semibold text-slate-700">
-                Tanggal Efektif <span className="text-rose-500">*</span>
-              </Label>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setValue("effectiveDate", getPeriodDate(1))}
-                  className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
-                >
-                  Tgl 1
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setValue("effectiveDate", getPeriodDate(15))}
-                  className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
-                >
-                  Tgl 15
-                </button>
+          <EnterpriseDialogBody>
+            {errors.root && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
+                {errors.root.message}
               </div>
-            </div>
-            <Input
-              id="fp-date"
-              type="date"
-              className="erp-num h-10 rounded-xl border-slate-300"
-              {...register("effectiveDate")}
-            />
-            {errors.effectiveDate && (
-              <p className="text-xs text-rose-600">{errors.effectiveDate.message}</p>
             )}
-          </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="fp-price" className="text-xs font-semibold text-slate-700">
-                Harga Incl. PPN (Rp / Liter) <span className="text-rose-500">*</span>
-              </Label>
-              <Input
-                id="fp-price"
-                type="number"
-                step="1"
-                min={1}
-                className="erp-num h-10 rounded-xl border-slate-300"
-                {...register("priceInclTax", {
-                  setValueAs: (v) =>
-                    v === "" || Number.isNaN(Number(v)) ? 0 : Number(v),
-                })}
-              />
-              {errors.priceInclTax && (
-                <p className="text-xs text-rose-600">{errors.priceInclTax.message}</p>
-              )}
-            </div>
+            {/* Section 1: Produk & Periode */}
+            <FormSection
+              step={1}
+              title="Produk BBM & Tanggal Efektif"
+              description="Pilih produk BBM dan tanggal mulai berlakunya harga baru"
+              actions={
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setValue("effectiveDate", getPeriodDate(1), { shouldDirty: true })
+                    }
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10.5px] font-semibold text-slate-600 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900"
+                  >
+                    Tgl 1
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setValue("effectiveDate", getPeriodDate(15), { shouldDirty: true })
+                    }
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10.5px] font-semibold text-slate-600 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900"
+                  >
+                    Tgl 15
+                  </button>
+                </div>
+              }
+            >
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-12">
+                <FieldGroup
+                  htmlFor="fp-product"
+                  label="Produk BBM"
+                  required
+                  error={errors.productId?.message}
+                  className="sm:col-span-7"
+                >
+                  <select
+                    id="fp-product"
+                    className={enterpriseSelectClass}
+                    {...register("productId", {
+                      setValueAs: (v) => Number(v) || 0,
+                      onChange: (e) => handleProductChange(Number(e.target.value) || 0),
+                    })}
+                  >
+                    {activeProducts.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.code})
+                      </option>
+                    ))}
+                  </select>
+                </FieldGroup>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="fp-ppn" className="text-xs font-semibold text-slate-700">
-                Tarif PPN (%)
-              </Label>
-              <Input
-                id="fp-ppn"
-                type="number"
-                step="0.5"
-                min={0}
-                max={100}
-                className="erp-num h-10 rounded-xl border-slate-300"
-                {...register("ppnRate", {
-                  setValueAs: (v) =>
-                    v === "" || Number.isNaN(Number(v)) ? 0 : Number(v),
-                })}
-              />
-            </div>
-          </div>
+                <FieldGroup
+                  htmlFor="fp-date"
+                  label="Tanggal Efektif"
+                  required
+                  error={errors.effectiveDate?.message}
+                  className="sm:col-span-5"
+                >
+                  <input
+                    id="fp-date"
+                    type="date"
+                    className={`${enterpriseInputClass} erp-num`}
+                    {...register("effectiveDate")}
+                  />
+                </FieldGroup>
+              </div>
+            </FormSection>
 
-          {/* Preview Live Pemecahan DPP & PPN */}
-          <div className="grid grid-cols-2 gap-3 rounded-xl border border-amber-200/80 bg-amber-50/70 p-3.5">
-            <div>
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-amber-800">
-                Estimasi DPP / Liter
-              </p>
-              <p className="erp-num mt-0.5 text-sm font-bold text-slate-900">
-                {formatRupiah(liveDpp)}
-              </p>
-            </div>
-            <div>
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-amber-800">
-                Komponen PPN ({watchedPpn}%)
-              </p>
-              <p className="erp-num mt-0.5 text-sm font-bold text-slate-900">
-                {formatRupiah(livePpnAmount)}
-              </p>
-            </div>
-          </div>
+            {/* Section 2: Harga Baru & Kalkulasi Pajak */}
+            <FormSection
+              step={2}
+              title="Harga Acuan Baru & Rincian PPN"
+              description={
+                selectedProduct
+                  ? `Harga acuan aktif saat ini: ${formatRupiah(currentRefPrice)} / ${selectedProduct.unit}`
+                  : "Masukkan harga inklusif PPN per liter"
+              }
+            >
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-12">
+                <FieldGroup
+                  htmlFor="fp-price"
+                  label="Harga Incl. PPN"
+                  required
+                  error={errors.priceInclTax?.message}
+                  className="sm:col-span-8"
+                >
+                  <InputWithAdornment prefix="Rp" suffix="/ L">
+                    <input
+                      id="fp-price"
+                      type="number"
+                      step="1"
+                      min={1}
+                      className="erp-num h-full w-full bg-transparent px-3 text-sm font-bold text-slate-900 focus:outline-none"
+                      {...register("priceInclTax", {
+                        setValueAs: (v) =>
+                          v === "" || Number.isNaN(Number(v)) ? 0 : Number(v),
+                      })}
+                    />
+                  </InputWithAdornment>
+                </FieldGroup>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="fp-notes" className="text-xs font-semibold text-slate-700">
-              Catatan Periode
-            </Label>
-            <Input
-              id="fp-notes"
-              placeholder="Misal: Penyesuaian harga Pertamina periode 1 Jan 2027"
-              className="h-10 rounded-xl border-slate-300"
-              {...register("notes")}
-            />
-          </div>
+                <FieldGroup
+                  htmlFor="fp-ppn"
+                  label="Tarif PPN"
+                  error={errors.ppnRate?.message}
+                  className="sm:col-span-4"
+                >
+                  <InputWithAdornment suffix="%">
+                    <input
+                      id="fp-ppn"
+                      type="number"
+                      step="0.5"
+                      min={0}
+                      max={100}
+                      className="erp-num h-full w-full bg-transparent px-3 text-sm font-bold text-slate-900 focus:outline-none"
+                      {...register("ppnRate", {
+                        setValueAs: (v) =>
+                          v === "" || Number.isNaN(Number(v)) ? 0 : Number(v),
+                      })}
+                    />
+                  </InputWithAdornment>
+                </FieldGroup>
+              </div>
 
-          <DialogFooter className="gap-2 pt-2">
+              {/* Preview Live Pemecahan DPP, PPN & Selisih */}
+              <div className="grid grid-cols-1 gap-3 rounded-xl border border-amber-200/90 bg-amber-50/70 p-3.5 sm:grid-cols-3">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                    Estimasi DPP / L
+                  </p>
+                  <p className="erp-num mt-0.5 text-sm font-extrabold text-slate-900">
+                    {formatRupiah(liveDpp)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                    PPN ({watchedPpn}%)
+                  </p>
+                  <p className="erp-num mt-0.5 text-sm font-extrabold text-slate-900">
+                    {formatRupiah(livePpnAmount)}
+                  </p>
+                </div>
+                <div className="sm:text-right">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                    Selisih vs Saat Ini
+                  </p>
+                  <p
+                    className={`erp-num mt-0.5 text-sm font-extrabold ${
+                      priceDelta > 0
+                        ? "text-rose-700"
+                        : priceDelta < 0
+                          ? "text-emerald-700"
+                          : "text-slate-600"
+                    }`}
+                  >
+                    {priceDelta > 0
+                      ? `+${formatRupiah(priceDelta)}`
+                      : priceDelta < 0
+                        ? `-${formatRupiah(Math.abs(priceDelta))}`
+                        : "Tetap (Rp 0)"}
+                  </p>
+                </div>
+              </div>
+
+              <FieldGroup
+                htmlFor="fp-notes"
+                label="Catatan Periode (Opsional)"
+                hint="Membantu pelacakan perubahan harga pada histori dan dashboard"
+              >
+                <input
+                  id="fp-notes"
+                  placeholder="Misal: Penyesuaian harga Pertamina periode 1 Jan 2027"
+                  className={enterpriseInputClass}
+                  {...register("notes")}
+                />
+              </FieldGroup>
+            </FormSection>
+          </EnterpriseDialogBody>
+
+          <EnterpriseDialogFooter
+            leftSlot={
+              <span className="erp-num font-semibold text-slate-700">
+                Baru: <strong className="text-slate-900">{formatRupiah(watchedPrice)}/L</strong>{" "}
+                <span className="text-slate-400">(DPP {formatRupiah(liveDpp)})</span>
+              </span>
+            }
+          >
             <Button
               type="button"
               variant="outline"
               onClick={() => onOpenChange(false)}
-              className="rounded-xl border-slate-300"
+              className="h-10 w-full rounded-xl border-slate-300 px-4 text-xs font-semibold sm:h-9 sm:w-auto"
             >
               Batal
             </Button>
             <Button
               type="submit"
               disabled={isSubmitting || activeProducts.length === 0}
-              className="rounded-xl bg-slate-900 text-white hover:bg-slate-800"
+              className="h-10 w-full rounded-xl bg-slate-900 px-5 text-xs font-semibold text-white hover:bg-slate-800 sm:h-9 sm:w-auto"
             >
               {isSubmitting ? "Menyimpan..." : "Simpan Harga Baru"}
             </Button>
-          </DialogFooter>
+          </EnterpriseDialogFooter>
         </form>
       </DialogContent>
     </Dialog>

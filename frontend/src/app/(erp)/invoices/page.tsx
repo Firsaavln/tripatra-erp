@@ -1,4 +1,7 @@
 "use client";
+import { FieldGroup, enterpriseInputClass } from "@/components/layout/FormPrimitives";
+import { ConfirmDialog } from "@/components/layout/ConfirmDialog";
+import { Ban as ConfirmVoidIcon } from "lucide-react";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -33,16 +36,6 @@ import { StatCard } from "@/components/dashboard/StatCard";
 import { InvoiceFormDialog } from "@/components/invoices/InvoiceFormDialog";
 import { InvoicePaymentDialog } from "@/components/invoices/InvoicePaymentDialog";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 
 const STATUS_META: Record<InvoicePaymentStatus, { label: string; badge: string }> = {
@@ -636,7 +629,7 @@ export default function InvoicesPage() {
       />
 
       {/* Dialog Konfirmasi Void dengan Alasan Audit */}
-      <Dialog
+      <ConfirmDialog
         open={Boolean(voidingInvoice)}
         onOpenChange={(open) => {
           if (!open) {
@@ -644,58 +637,46 @@ export default function InvoicesPage() {
             setVoidReason("");
           }
         }}
+        icon={ConfirmVoidIcon}
+        tone="rose"
+        title="Batalkan (VOID) Invoice Ini?"
+        subtitle="Aksi permanen — tercatat otomatis di CCTV Audit Log"
+        badge={voidingInvoice?.invoiceNo}
+        description={
+          <>
+            Invoice{" "}
+            <strong className="erp-num text-slate-900">
+              {voidingInvoice?.invoiceNo}
+            </strong>{" "}
+            akan ditandai <strong>VOID</strong> secara permanen untuk jejak audit, dan
+            Surat Jalan (DO) di dalamnya otomatis dapat ditagihkan ulang pada invoice baru.
+          </>
+        }
+        confirmLabel="Ya, Tandai VOID"
+        confirmLoadingLabel="Memproses..."
+        isLoading={isMutating}
+        confirmDisabled={voidReason.trim().length < 5}
+        onConfirm={handleConfirmVoid}
       >
-        <DialogContent className="rounded-2xl border-slate-200 bg-white sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold text-slate-900">
-              Batalkan (VOID) Invoice Ini?
-            </DialogTitle>
-            <DialogDescription className="text-xs leading-relaxed text-slate-600">
-              Invoice{" "}
-              <strong className="erp-num text-slate-900">
-                {voidingInvoice?.invoiceNo}
-              </strong>{" "}
-              akan ditandai <strong>VOID</strong> secara permanen untuk jejak audit, dan
-              Surat Jalan (DO) di dalamnya otomatis bisa ditagihkan ulang pada invoice baru.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-1.5 py-1">
-            <Label htmlFor="void-reason" className="text-xs font-semibold text-slate-700">
-              Alasan Pembatalan / VOID <span className="text-rose-600">*</span>
-            </Label>
-            <Input
-              id="void-reason"
-              value={voidReason}
-              onChange={(e) => setVoidReason(e.target.value)}
-              placeholder="Contoh: Salah nomor PO / revisi harga kontrak"
-              className="h-10 rounded-xl border-slate-300 text-xs"
-            />
-          </div>
-
-          <DialogFooter className="gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setVoidingInvoice(null);
-                setVoidReason("");
-              }}
-              className="rounded-xl border-slate-300"
-            >
-              Batal
-            </Button>
-            <Button
-              type="button"
-              disabled={isMutating || voidReason.trim().length < 5}
-              onClick={handleConfirmVoid}
-              className="rounded-xl bg-rose-600 text-white hover:bg-rose-700"
-            >
-              {isMutating ? "Memproses..." : "Ya, Tandai VOID"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        <FieldGroup
+          htmlFor="void-reason"
+          label="Alasan Pembatalan / VOID"
+          required
+          hint={
+            voidReason.trim().length > 0 && voidReason.trim().length < 5
+              ? `Minimal 5 karakter (${voidReason.trim().length}/5)`
+              : "Wajib diisi minimal 5 karakter untuk jejak audit keuangan"
+          }
+        >
+          <input
+            id="void-reason"
+            value={voidReason}
+            onChange={(e) => setVoidReason(e.target.value)}
+            placeholder="Contoh: Salah nomor PO / revisi harga kontrak"
+            className={enterpriseInputClass}
+          />
+        </FieldGroup>
+      </ConfirmDialog>
     </div>
   );
 }
