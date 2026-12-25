@@ -1,4 +1,6 @@
 "use client";
+import { ConfirmDialog } from "@/components/layout/ConfirmDialog";
+import { Archive as ConfirmArchiveIcon, Trash2 as ConfirmTrashIcon } from "lucide-react";
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -11,11 +13,13 @@ import {
   History,
   Pencil,
   Plus,
+  ShieldAlert,
   Trash2,
   TrendingUp,
 } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { formatDateId, formatNumber, formatRupiah } from "@/lib/format";
+import { hasPermission } from "@/lib/permissions";
 import type { AuthUser } from "@/types/api";
 import type {
   FuelPriceHistoryItem,
@@ -27,14 +31,6 @@ import { StatCard } from "@/components/dashboard/StatCard";
 import { ProductFormDialog } from "@/components/master/ProductFormDialog";
 import { FuelPriceFormDialog } from "@/components/master/FuelPriceFormDialog";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export default function ProductsPage() {
@@ -49,18 +45,13 @@ export default function ProductsPage() {
   const [deletingHistory, setDeletingHistory] = useState<FuelPriceHistoryItem | null>(null);
   const [isMutating, setIsMutating] = useState(false);
 
-  const { data: currentUser } = useQuery({
+  const { data: currentUser, isLoading: isAuthLoading } = useQuery({
     queryKey: ["auth-me"],
     queryFn: () => apiFetch<AuthUser>("/auth/me"),
   });
 
-  const canManage =
-    currentUser?.role === "superadmin" ||
-    currentUser?.role === "admin" ||
-    currentUser?.role === "finance";
-
-  const canArchive =
-    currentUser?.role === "superadmin" || currentUser?.role === "admin";
+  const canView = hasPermission(currentUser, "master.products.view");
+  const canManage = hasPermission(currentUser, "master.products.manage");
 
   const { data, isLoading } = useQuery({
     queryKey: ["products", selectedProductId],
@@ -68,10 +59,14 @@ export default function ProductsPage() {
       const qs = selectedProductId ? `?productId=${selectedProductId}` : "";
       return apiFetch<ProductOverviewResponse>(`/master/products${qs}`);
     },
+    enabled: canView,
   });
 
   const refreshAll = () => {
     queryClient.invalidateQueries({ queryKey: ["products"] });
+    queryClient.invalidateQueries({ queryKey: ["quotation-form-options"] });
+    queryClient.invalidateQueries({ queryKey: ["delivery-order-form-options"] });
+    queryClient.invalidateQueries({ queryKey: ["invoice-form-options"] });
     queryClient.invalidateQueries({ queryKey: ["dashboard"] });
   };
 
@@ -111,6 +106,32 @@ export default function ProductsPage() {
       setIsMutating(false);
     }
   };
+
+  if (isAuthLoading) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-16 w-full rounded-2xl" />
+        <Skeleton className="h-64 w-full rounded-2xl" />
+      </div>
+    );
+  }
+
+  if (!canView) {
+    return (
+      <SectionCard>
+        <div className="flex flex-col items-center justify-center py-14 text-center">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
+            <ShieldAlert className="h-6 w-6" />
+          </div>
+          <h2 className="text-base font-bold text-slate-900">Akses Terbatas</h2>
+          <p className="mt-1 max-w-md text-xs leading-relaxed text-slate-500">
+            Role akun Anda tidak memiliki izin <strong>Lihat Produk &amp; Harga BBM</strong>.
+            Hubungi Superadmin jika Anda memerlukan akses ke katalog produk dan harga.
+          </p>
+        </div>
+      </SectionCard>
+    );
+  }
 
   const summary = data?.summary ?? {
     totalProducts: 0,
@@ -280,17 +301,15 @@ export default function ProductsPage() {
                           <Pencil className="h-3.5 w-3.5" />
                           Edit
                         </Button>
-                        {canArchive && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setArchivingProduct(prod)}
-                            className="h-7 gap-1 rounded-lg px-2 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700"
-                          >
-                            <Archive className="h-3.5 w-3.5" />
-                            Arsip
-                          </Button>
-                        )}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setArchivingProduct(prod)}
+                          className="h-7 gap-1 rounded-lg px-2 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                        >
+                          <Archive className="h-3.5 w-3.5" />
+                          Arsip
+                        </Button>
                       </div>
                     )}
                   </div>
@@ -427,100 +446,73 @@ export default function ProductsPage() {
         </SectionCard>
       </div>
 
-      {/* Modal Tambah / Edit Produk */}
-      <ProductFormDialog
-        open={productDialogOpen}
-        onOpenChange={setProductDialogOpen}
-        product={editingProduct}
-        onSaved={refreshAll}
-      />
-
-      {/* Modal Update Harga Berkala */}
-      <FuelPriceFormDialog
-        open={priceDialogOpen}
-        onOpenChange={setPriceDialogOpen}
-        products={products}
-        defaultProductId={selectedProductId ?? undefined}
-        onSaved={refreshAll}
-      />
+      {/* Modal Tambah / Edit Produk & Update Harga */}
+      {canManage && (
+        <>
+          <ProductFormDialog
+            open={productDialogOpen}
+            onOpenChange={setProductDialogOpen}
+            product={editingProduct}
+            onSaved={refreshAll}
+          />
+          <FuelPriceFormDialog
+            open={priceDialogOpen}
+            onOpenChange={setPriceDialogOpen}
+            products={products}
+            defaultProductId={selectedProductId ?? undefined}
+            onSaved={refreshAll}
+          />
+        </>
+      )}
 
       {/* Dialog Konfirmasi Arsip Produk */}
-      <Dialog
+      <ConfirmDialog
         open={Boolean(archivingProduct)}
         onOpenChange={(open) => !open && setArchivingProduct(null)}
-      >
-        <DialogContent className="rounded-2xl border-slate-200 bg-white sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold text-slate-900">
-              Arsipkan Produk BBM?
-            </DialogTitle>
-            <DialogDescription className="text-xs leading-relaxed text-slate-600">
-              Produk{" "}
-              <strong className="text-slate-900">{archivingProduct?.name}</strong> akan
-              dinonaktifkan dari transaksi baru tanpa menghapus riwayat dokumen lama.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setArchivingProduct(null)}
-              className="rounded-xl border-slate-300"
-            >
-              Batal
-            </Button>
-            <Button
-              type="button"
-              disabled={isMutating}
-              onClick={handleArchiveProduct}
-              className="rounded-xl bg-rose-600 text-white hover:bg-rose-700"
-            >
-              {isMutating ? "Mengarsipkan..." : "Ya, Arsipkan"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        icon={ConfirmArchiveIcon}
+        tone="rose"
+        title="Arsipkan Produk BBM?"
+        subtitle="Disembunyikan dari transaksi baru"
+        badge={archivingProduct?.code}
+        description={
+          <>
+            Produk <strong className="text-slate-900">{archivingProduct?.name}</strong>{" "}
+            akan dinonaktifkan dari transaksi baru tanpa menghapus riwayat dokumen lama.
+          </>
+        }
+        confirmLabel="Ya, Arsipkan"
+        confirmLoadingLabel="Mengarsipkan..."
+        isLoading={isMutating}
+        onConfirm={handleArchiveProduct}
+      />
 
       {/* Dialog Konfirmasi Hapus Riwayat Harga */}
-      <Dialog
+      <ConfirmDialog
         open={Boolean(deletingHistory)}
         onOpenChange={(open) => !open && setDeletingHistory(null)}
-      >
-        <DialogContent className="rounded-2xl border-slate-200 bg-white sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold text-slate-900">
-              Hapus Catatan Harga Ini?
-            </DialogTitle>
-            <DialogDescription className="text-xs leading-relaxed text-slate-600">
-              Riwayat harga{" "}
-              <strong className="text-slate-900">{deletingHistory?.productName}</strong>{" "}
-              per{" "}
-              <strong className="text-slate-900">
-                {formatDateId(deletingHistory?.effectiveDate)}
-              </strong>{" "}
-              ({formatRupiah(deletingHistory?.priceInclTax ?? 0)}) akan dihapus permanen.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setDeletingHistory(null)}
-              className="rounded-xl border-slate-300"
-            >
-              Batal
-            </Button>
-            <Button
-              type="button"
-              disabled={isMutating}
-              onClick={handleDeleteHistory}
-              className="rounded-xl bg-rose-600 text-white hover:bg-rose-700"
-            >
-              {isMutating ? "Menghapus..." : "Ya, Hapus"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        icon={ConfirmTrashIcon}
+        tone="rose"
+        title="Hapus Catatan Harga Ini?"
+        subtitle="Penghapusan riwayat harga bersifat permanen"
+        description={
+          <>
+            Riwayat harga{" "}
+            <strong className="text-slate-900">{deletingHistory?.productName}</strong> per{" "}
+            <strong className="erp-num text-slate-900">
+              {formatDateId(deletingHistory?.effectiveDate)}
+            </strong>{" "}
+            (
+            <strong className="erp-num text-slate-900">
+              {formatRupiah(deletingHistory?.priceInclTax ?? 0)}
+            </strong>
+            ) akan dihapus permanen.
+          </>
+        }
+        confirmLabel="Ya, Hapus"
+        confirmLoadingLabel="Menghapus..."
+        isLoading={isMutating}
+        onConfirm={handleDeleteHistory}
+      />
     </div>
   );
 }

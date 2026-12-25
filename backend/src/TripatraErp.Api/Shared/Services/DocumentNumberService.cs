@@ -19,15 +19,43 @@ public sealed class DocumentNumberService(AppDbContext db)
         var year = (short)date.Year;
         var month = (short)date.Month;
 
-        var rows = await db.Database.SqlQuery<int>($"""
-            INSERT INTO core.document_sequences (doc_type, period_year, period_month, last_number, updated_at)
-            VALUES ({docType}, {year}, {month}, 1, NOW())
-            ON CONFLICT (doc_type, period_year, period_month)
-            DO UPDATE SET last_number = core.document_sequences.last_number + 1, updated_at = NOW()
-            RETURNING last_number AS "Value"
-            """).ToListAsync(ct);
+        if (db.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            var rows = await db.Database.SqlQuery<int>($"""
+                INSERT INTO core.document_sequences (doc_type, period_year, period_month, last_number, updated_at)
+                VALUES ({docType}, {year}, {month}, 1, NOW())
+                ON CONFLICT (doc_type, period_year, period_month)
+                DO UPDATE SET last_number = core.document_sequences.last_number + 1, updated_at = NOW()
+                RETURNING last_number AS "Value"
+                """).ToListAsync(ct);
 
-        return FormatNumber(docType, rows.Single(), date);
+            return FormatNumber(docType, rows.Single(), date);
+        }
+
+        // Fallback non-PostgreSQL (khusus EF Core InMemory untuk automated QA test)
+        var seq = await db.DocumentSequences.FirstOrDefaultAsync(
+            s => s.DocType == docType && s.PeriodYear == year && s.PeriodMonth == month, ct);
+
+        if (seq is null)
+        {
+            seq = new DocumentSequence
+            {
+                DocType = docType,
+                PeriodYear = year,
+                PeriodMonth = month,
+                LastNumber = 1,
+                UpdatedAt = DateTime.UtcNow
+            };
+            db.DocumentSequences.Add(seq);
+        }
+        else
+        {
+            seq.LastNumber += 1;
+            seq.UpdatedAt = DateTime.UtcNow;
+        }
+
+        await db.SaveChangesAsync(ct);
+        return FormatNumber(docType, seq.LastNumber, date);
     }
 
     public async Task<string> PreviewNextAsync(string docType, DateOnly date, CancellationToken ct = default)

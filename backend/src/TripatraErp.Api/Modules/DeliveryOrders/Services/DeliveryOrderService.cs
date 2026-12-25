@@ -17,6 +17,9 @@ public sealed class DeliveryOrderService(
     private static readonly HashSet<string> ValidStatuses =
         ["draft", "dispatched", "delivered", "cancelled"];
 
+    private bool IsPostgres =>
+        db.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
+
     public async Task<DeliveryOrderListResponseDto> GetListAsync(
         string? search,
         string? paymentType,
@@ -212,6 +215,9 @@ public sealed class DeliveryOrderService(
         long? userId,
         CancellationToken ct = default)
     {
+        if (req.QtyLiter <= 0m)
+            return (null, "Volume pengiriman (Qty Liter) harus lebih besar dari 0.");
+
         var customer = await db.Customers.AsNoTracking()
             .FirstOrDefaultAsync(c => c.Id == req.CustomerId && c.IsActive, ct);
         if (customer is null)
@@ -237,12 +243,15 @@ public sealed class DeliveryOrderService(
         {
             var quotation = await db.Quotations.AsNoTracking()
                 .FirstOrDefaultAsync(q => q.Id == req.QuotationId.Value, ct);
-            if (quotation is null)
-                return (null, "Referensi Penawaran Harga (SPH) tidak ditemukan.");
+            if (quotation is null || quotation.CustomerId != req.CustomerId)
+                return (null, "Referensi Penawaran Harga (SPH) tidak ditemukan atau bukan milik customer ini.");
+            if (quotation.Status is "rejected" or "expired")
+                return (null, $"Penawaran Harga '{quotation.QuotationNo}' berstatus '{quotation.Status.ToUpperInvariant()}' sehingga tidak dapat digunakan.");
             quotNo = quotation.QuotationNo;
         }
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var useTx = db.Database.IsRelational();
+        await using var tx = useTx ? await db.Database.BeginTransactionAsync(ct) : null;
 
         var doNo = await documentNumberService.GenerateAsync(
             DocumentNumberService.TypeDo, req.SentDate, ct);
@@ -278,7 +287,7 @@ public sealed class DeliveryOrderService(
 
         db.DeliveryOrders.Add(entity);
         await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
 
         return (MapToDto(entity, quotNo), null);
     }
@@ -288,12 +297,24 @@ public sealed class DeliveryOrderService(
         UpsertDeliveryOrderRequest req,
         CancellationToken ct = default)
     {
+        if (req.QtyLiter <= 0m)
+            return (null, false, "Volume pengiriman (Qty Liter) harus lebih besar dari 0.");
+
+        var useTx = db.Database.IsRelational();
+        await using var tx = useTx ? await db.Database.BeginTransactionAsync(ct) : null;
+
+        await LockDeliveryOrderForUpdateAsync(id, ct);
+
         var entity = await db.DeliveryOrders.FirstOrDefaultAsync(d => d.Id == id, ct);
         if (entity is null)
             return (null, true, null);
 
         if (entity.Status is not ("draft" or "dispatched"))
             return (null, false, $"DO berstatus '{entity.Status.ToUpperInvariant()}' sudah terkunci untuk integritas audit.");
+
+        var activeInvNo = await FindActiveInvoiceNoAsync(id, ct);
+        if (activeInvNo is not null)
+            return (null, false, $"DO ini sudah tertagih pada invoice aktif '{activeInvNo}' sehingga tidak dapat diubah.");
 
         var customer = await db.Customers.AsNoTracking()
             .FirstOrDefaultAsync(c => c.Id == req.CustomerId && c.IsActive, ct);
@@ -318,12 +339,13 @@ public sealed class DeliveryOrderService(
         string? quotNo = null;
         if (req.QuotationId.HasValue)
         {
-            quotNo = await db.Quotations.AsNoTracking()
-                .Where(q => q.Id == req.QuotationId.Value)
-                .Select(q => q.QuotationNo)
-                .FirstOrDefaultAsync(ct);
-            if (quotNo is null)
-                return (null, false, "Referensi Penawaran Harga (SPH) tidak ditemukan.");
+            var quotation = await db.Quotations.AsNoTracking()
+                .FirstOrDefaultAsync(q => q.Id == req.QuotationId.Value, ct);
+            if (quotation is null || quotation.CustomerId != req.CustomerId)
+                return (null, false, "Referensi Penawaran Harga (SPH) tidak ditemukan atau bukan milik customer ini.");
+            if (quotation.Status is "rejected" or "expired")
+                return (null, false, $"Penawaran Harga '{quotation.QuotationNo}' berstatus '{quotation.Status.ToUpperInvariant()}' sehingga tidak dapat digunakan.");
+            quotNo = quotation.QuotationNo;
         }
 
         entity.SentDate = req.SentDate;
@@ -350,6 +372,7 @@ public sealed class DeliveryOrderService(
         entity.Notes = CleanOptional(req.Notes);
 
         await db.SaveChangesAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
 
         return (MapToDto(entity, quotNo), false, null);
     }
@@ -363,22 +386,41 @@ public sealed class DeliveryOrderService(
         if (!ValidStatuses.Contains(nextStatus))
             return (null, false, $"Status '{req.Status}' tidak valid.");
 
+        var useTx = db.Database.IsRelational();
+        await using var tx = useTx ? await db.Database.BeginTransactionAsync(ct) : null;
+
+        await LockDeliveryOrderForUpdateAsync(id, ct);
+
         var entity = await db.DeliveryOrders.FirstOrDefaultAsync(d => d.Id == id, ct);
         if (entity is null)
             return (null, true, null);
+
+        var activeInvNo = await FindActiveInvoiceNoAsync(id, ct);
+        if (activeInvNo is not null)
+        {
+            // Jika sudah masuk invoice aktif, hanya izinkan konfirmasi terima barang (dispatched -> delivered)
+            var isConfirmDelivery = entity.Status == "dispatched" && nextStatus == "delivered";
+            if (!isConfirmDelivery)
+            {
+                return (null, false,
+                    $"DO ini sudah tertagih pada invoice aktif '{activeInvNo}'. Lakukan VOID invoice terlebih dahulu sebelum mengubah/membatalkan status DO.");
+            }
+        }
+
+        if (nextStatus == "delivered" && req.ReceivedDate.HasValue && req.ReceivedDate.Value < entity.SentDate)
+            return (null, false, "Tanggal terima tidak boleh lebih awal dari tanggal kirim DO.");
 
         entity.Status = nextStatus;
 
         if (nextStatus == "delivered")
         {
+            var defaultToday = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
             entity.ReceivedDate = req.ReceivedDate
                 ?? entity.ReceivedDate
-                ?? DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+                ?? (defaultToday < entity.SentDate ? entity.SentDate : defaultToday);
 
             if (!string.IsNullOrWhiteSpace(req.ReceiverName))
-            {
                 entity.ReceiverName = req.ReceiverName.Trim().ToUpperInvariant();
-            }
         }
         else if (nextStatus is "draft" or "dispatched")
         {
@@ -387,6 +429,8 @@ public sealed class DeliveryOrderService(
         }
 
         await db.SaveChangesAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
+
         return (await GetByIdAsync(id, ct), false, null);
     }
 
@@ -394,6 +438,11 @@ public sealed class DeliveryOrderService(
         long id,
         CancellationToken ct = default)
     {
+        var useTx = db.Database.IsRelational();
+        await using var tx = useTx ? await db.Database.BeginTransactionAsync(ct) : null;
+
+        await LockDeliveryOrderForUpdateAsync(id, ct);
+
         var entity = await db.DeliveryOrders.FirstOrDefaultAsync(d => d.Id == id, ct);
         if (entity is null)
             return (true, null);
@@ -401,10 +450,29 @@ public sealed class DeliveryOrderService(
         if (entity.Status == "delivered")
             return (false, "DO yang sudah diterima customer (Delivered) tidak dapat diarsipkan demi integritas audit.");
 
+        var activeInvNo = await FindActiveInvoiceNoAsync(id, ct);
+        if (activeInvNo is not null)
+            return (false, $"DO ini sudah tertagih pada invoice aktif '{activeInvNo}' dan tidak boleh diarsipkan.");
+
         entity.DeletedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
+
         return (false, null);
     }
+
+    private async Task LockDeliveryOrderForUpdateAsync(long deliveryOrderId, CancellationToken ct)
+    {
+        if (!IsPostgres) return;
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM logistics.delivery_orders WHERE id = {deliveryOrderId} FOR UPDATE", ct);
+    }
+
+    private Task<string?> FindActiveInvoiceNoAsync(long deliveryOrderId, CancellationToken ct)
+        => db.InvoiceItems.AsNoTracking()
+            .Where(ii => ii.DeliveryOrderId == deliveryOrderId && ii.Invoice.PaymentStatus != "void")
+            .Select(ii => ii.Invoice.InvoiceNo)
+            .FirstOrDefaultAsync(ct);
 
     private static string NormalizePaymentType(string raw)
         => raw.Trim().ToUpperInvariant() == "TEMPO" ? "TEMPO" : "TUNAI";

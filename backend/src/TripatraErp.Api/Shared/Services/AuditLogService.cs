@@ -69,25 +69,26 @@ public sealed class AuditLogService(
             ?? user?.FindFirstValue(ClaimTypes.Role)
             ?? "system";
 
-        var ip = httpCtx?.Request.Headers["X-Forwarded-For"].FirstOrDefault()?.Split(',')[0].Trim()
+        var ip = httpCtx?.Request.Headers["CF-Connecting-IP"].FirstOrDefault()?.Trim()
+                 ?? httpCtx?.Request.Headers["X-Forwarded-For"].FirstOrDefault()?.Split(',')[0].Trim()
                  ?? httpCtx?.Connection.RemoteIpAddress?.ToString();
 
         var entry = new AuditLog
         {
             CreatedAt = DateTime.UtcNow,
             ActorUserId = userId,
-            ActorName = actorName,
-            ActorEmail = actorEmail,
-            ActorRole = actorRole,
-            Module = module,
-            Action = action,
-            EntityName = entityName,
-            EntityId = entityId,
-            EntityReference = entityReference,
-            Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim(),
+            ActorName = TruncateRequired(actorName, 150, "System"),
+            ActorEmail = TruncateOptional(actorEmail, 150),
+            ActorRole = TruncateRequired(actorRole, 50, "system"),
+            Module = TruncateRequired(module, 80, "System"),
+            Action = TruncateRequired(action, 80, "UNKNOWN"),
+            EntityName = TruncateRequired(entityName, 80, "Entity"),
+            EntityId = TruncateOptional(entityId, 80),
+            EntityReference = TruncateOptional(entityReference, 150),
+            Reason = TruncateOptional(reason, 500),
             OldValuesJson = oldValues is null ? null : JsonSerializer.Serialize(oldValues, JsonOpts),
             NewValuesJson = newValues is null ? null : JsonSerializer.Serialize(newValues, JsonOpts),
-            IpAddress = ip
+            IpAddress = TruncateOptional(ip, 64)
         };
 
         db.AuditLogs.Add(entry);
@@ -163,5 +164,18 @@ public sealed class AuditLogService(
             .ToListAsync(ct);
 
         return new PagedResultDto<AuditLogItemDto>(items, safePage, safePageSize, totalCount, totalPages);
+    }
+
+    private static string TruncateRequired(string? value, int maxLength, string fallback)
+    {
+        var trimmed = string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
+        return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];
+    }
+
+    private static string? TruncateOptional(string? value, int maxLength)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var trimmed = value.Trim();
+        return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];
     }
 }

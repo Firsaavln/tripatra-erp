@@ -1,4 +1,7 @@
 "use client";
+import { EnterpriseDialogBody, EnterpriseDialogFooter, EnterpriseDialogHeader, FieldGroup, enterpriseInputClass } from "@/components/layout/FormPrimitives";
+import { ConfirmDialog } from "@/components/layout/ConfirmDialog";
+import { Archive as ConfirmArchiveIcon, PackageCheck as DoDeliverIcon } from "lucide-react";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -15,11 +18,13 @@ import {
   Plus,
   Printer,
   Search,
+  ShieldAlert,
   Truck,
   X,
 } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { formatDateId, formatLiter, formatNumber } from "@/lib/format";
+import { hasPermission } from "@/lib/permissions";
 import type { AuthUser } from "@/types/api";
 import type {
   DeliveryOrderItem,
@@ -33,13 +38,7 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 
 const STATUS_META: Record<DeliveryOrderStatus, { label: string; badge: string }> = {
@@ -74,18 +73,14 @@ export default function DeliveryOrdersPage() {
   const [receiverNameInput, setReceiverNameInput] = useState("");
   const [isMutating, setIsMutating] = useState(false);
 
-  const { data: currentUser } = useQuery({
+  const { data: currentUser, isLoading: isAuthLoading } = useQuery({
     queryKey: ["auth-me"],
     queryFn: () => apiFetch<AuthUser>("/auth/me"),
   });
 
-  const canCreateEdit =
-    currentUser?.role === "superadmin" ||
-    currentUser?.role === "admin" ||
-    currentUser?.role === "operasional";
-  const canChangeStatus = canCreateEdit || currentUser?.role === "finance";
-  const canArchive =
-    currentUser?.role === "superadmin" || currentUser?.role === "admin";
+  const canView = hasPermission(currentUser, "delivery_orders.view");
+  const canManage = hasPermission(currentUser, "delivery_orders.manage");
+  const canCancel = hasPermission(currentUser, "delivery_orders.cancel");
 
   const { data: res, isLoading } = useQuery({
     queryKey: [
@@ -104,23 +99,38 @@ export default function DeliveryOrdersPage() {
       if (monthFilter) params.set("month", monthFilter);
       return apiFetch<DeliveryOrderListResponse>(`/delivery-orders?${params.toString()}`);
     },
+    enabled: canView,
   });
 
   const refreshAll = () => {
     queryClient.invalidateQueries({ queryKey: ["delivery-orders"] });
+    queryClient.invalidateQueries({ queryKey: ["delivery-order-form-options"] });
+    queryClient.invalidateQueries({ queryKey: ["invoice-form-options"] });
     queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     queryClient.invalidateQueries({ queryKey: ["fleet"] });
     queryClient.invalidateQueries({ queryKey: ["customers"] });
+  };
+
+  const openDeliveredModal = (item: DeliveryOrderItem) => {
+    const today = todayIso();
+    const defaultDate =
+      item.receivedDate ?? (today < item.sentDate ? item.sentDate : today);
+    setDeliveringDo(item);
+    setReceivedDateInput(defaultDate);
+    setReceiverNameInput(item.receiverName ?? "");
   };
 
   const handleStatusSelect = async (
     item: DeliveryOrderItem,
     nextStatus: DeliveryOrderStatus
   ) => {
+    if (nextStatus === "cancelled" && !canCancel) {
+      toast.error("Anda tidak memiliki izin untuk membatalkan Delivery Order.");
+      return;
+    }
+
     if (nextStatus === "delivered") {
-      setDeliveringDo(item);
-      setReceivedDateInput(item.receivedDate ?? todayIso());
-      setReceiverNameInput(item.receiverName ?? "");
+      openDeliveredModal(item);
       return;
     }
 
@@ -139,6 +149,12 @@ export default function DeliveryOrdersPage() {
   const handleConfirmDelivered = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!deliveringDo) return;
+
+    if (receivedDateInput && receivedDateInput < deliveringDo.sentDate) {
+      toast.error("Tanggal terima tidak boleh lebih awal dari tanggal kirim DO.");
+      return;
+    }
+
     setIsMutating(true);
     try {
       await apiFetch(`/delivery-orders/${deliveringDo.id}/status`, {
@@ -174,6 +190,32 @@ export default function DeliveryOrdersPage() {
     }
   };
 
+  if (isAuthLoading) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-16 w-full rounded-2xl" />
+        <Skeleton className="h-64 w-full rounded-2xl" />
+      </div>
+    );
+  }
+
+  if (!canView) {
+    return (
+      <SectionCard>
+        <div className="flex flex-col items-center justify-center py-14 text-center">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
+            <ShieldAlert className="h-6 w-6" />
+          </div>
+          <h2 className="text-base font-bold text-slate-900">Akses Terbatas</h2>
+          <p className="mt-1 max-w-md text-xs leading-relaxed text-slate-500">
+            Role akun Anda tidak memiliki izin <strong>Lihat &amp; Cetak DO</strong>.
+            Hubungi Superadmin jika Anda memerlukan akses ke modul Delivery Order.
+          </p>
+        </div>
+      </SectionCard>
+    );
+  }
+
   const summary = res?.summary ?? {
     total: 0,
     dispatched: 0,
@@ -194,7 +236,7 @@ export default function DeliveryOrdersPage() {
         title="Delivery Order (Surat Jalan)"
         subtitle="Kendali pengiriman armada tangki BBM, pencatatan tera & segel atas/bawah, serta cetakan Lembar Putih (Tunai) & Lembar Merah (Tempo)"
         actions={
-          canCreateEdit && (
+          canManage && (
             <Button
               onClick={() => {
                 setEditingDo(null);
@@ -368,6 +410,7 @@ export default function DeliveryOrdersPage() {
               {items.map((item) => {
                 const isTempo = item.paymentType === "TEMPO";
                 const editable = item.status === "draft" || item.status === "dispatched";
+                const archivable = item.status !== "delivered";
                 return (
                   <div key={item.id} className="space-y-2.5 p-4">
                     <div className="flex items-start justify-between gap-2">
@@ -427,7 +470,18 @@ export default function DeliveryOrdersPage() {
                         <Printer className="h-3.5 w-3.5" />
                         Cetak A4
                       </Link>
-                      {canCreateEdit && editable && (
+                      {canManage && item.status === "dispatched" && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => openDeliveredModal(item)}
+                          className="h-8 gap-1 rounded-lg border-emerald-200 bg-emerald-50/70 text-xs text-emerald-700"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Diterima
+                        </Button>
+                      )}
+                      {canManage && editable && (
                         <Button
                           variant="outline"
                           size="sm"
@@ -439,6 +493,17 @@ export default function DeliveryOrdersPage() {
                         >
                           <Pencil className="h-3.5 w-3.5" />
                           Edit
+                        </Button>
+                      )}
+                      {canCancel && archivable && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setArchivingDo(item)}
+                          className="h-8 rounded-lg border-rose-200 px-2 text-rose-600"
+                          aria-label="Arsipkan DO"
+                        >
+                          <Archive className="h-3.5 w-3.5" />
                         </Button>
                       )}
                     </div>
@@ -466,6 +531,8 @@ export default function DeliveryOrdersPage() {
                     const editable =
                       item.status === "draft" || item.status === "dispatched";
                     const archivable = item.status !== "delivered";
+                    const canEditStatusSelect =
+                      canManage && (item.status !== "cancelled" || canCancel);
                     const sealsText = [item.topSeal, item.bottomSeal]
                       .filter(Boolean)
                       .join(" / ");
@@ -528,7 +595,7 @@ export default function DeliveryOrdersPage() {
                               {isTempo ? "TEMPO" : "TUNAI"}
                             </span>
 
-                            {canChangeStatus ? (
+                            {canEditStatusSelect ? (
                               <select
                                 value={item.status}
                                 onChange={(e) =>
@@ -543,7 +610,9 @@ export default function DeliveryOrdersPage() {
                                 <option value="draft">DRAFT</option>
                                 <option value="dispatched">DIKIRIM</option>
                                 <option value="delivered">DITERIMA</option>
-                                <option value="cancelled">DIBATALKAN</option>
+                                {(canCancel || item.status === "cancelled") && (
+                                  <option value="cancelled">DIBATALKAN</option>
+                                )}
                               </select>
                             ) : (
                               <span
@@ -575,7 +644,7 @@ export default function DeliveryOrdersPage() {
                               A4
                             </Link>
 
-                            {canCreateEdit && editable && (
+                            {canManage && editable && (
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -590,7 +659,7 @@ export default function DeliveryOrdersPage() {
                               </Button>
                             )}
 
-                            {canArchive && archivable && (
+                            {canCancel && archivable && (
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -646,115 +715,112 @@ export default function DeliveryOrdersPage() {
       </SectionCard>
 
       {/* Modal Tambah / Edit DO */}
-      <DeliveryOrderFormDialog
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        deliveryOrder={editingDo}
-        onSaved={refreshAll}
-      />
+      {canManage && (
+        <DeliveryOrderFormDialog
+          open={formOpen}
+          onOpenChange={setFormOpen}
+          deliveryOrder={editingDo}
+          onSaved={refreshAll}
+        />
+      )}
 
       {/* Modal Konfirmasi Penerimaan (Serah Terima Bongkar) */}
       <Dialog
         open={Boolean(deliveringDo)}
         onOpenChange={(open) => !open && setDeliveringDo(null)}
       >
-        <DialogContent className="rounded-2xl border-slate-200 bg-white sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold text-slate-900">
-              Konfirmasi Serah Terima BBM
-            </DialogTitle>
-            <DialogDescription className="text-xs leading-relaxed text-slate-600">
-              Catat tanggal dan nama penerima lapangan untuk{" "}
-              <strong className="erp-num text-slate-900">{deliveringDo?.doNo}</strong> (
-              {deliveringDo?.customerNameSnapshot}). Setelah berstatus{" "}
-              <strong>DITERIMA</strong>, dokumen terkunci untuk dasar penagihan Invoice.
-            </DialogDescription>
-          </DialogHeader>
+        <DialogContent
+          showCloseButton={false}
+          className="flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-md"
+        >
+          <form onSubmit={handleConfirmDelivered} className="flex min-h-0 flex-1 flex-col">
+            <EnterpriseDialogHeader
+              icon={DoDeliverIcon}
+              tone="emerald"
+              title="Konfirmasi Serah Terima BBM"
+              subtitle={deliveringDo?.customerNameSnapshot}
+              badge={deliveringDo?.doNo}
+              badgeTone="emerald"
+            />
 
-          <form onSubmit={handleConfirmDelivered} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="rec-date" className="text-xs font-semibold text-slate-700">
-                Tanggal Diterima
-              </Label>
-              <Input
-                id="rec-date"
-                type="date"
-                value={receivedDateInput}
-                onChange={(e) => setReceivedDateInput(e.target.value)}
-                required
-                className="erp-num h-10 rounded-xl border-slate-300"
-              />
-            </div>
+            <EnterpriseDialogBody>
+              <div className="space-y-4 rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5">
+                <div className="rounded-xl border border-emerald-200/90 bg-emerald-50/65 px-3.5 py-3 text-xs leading-relaxed text-emerald-950">
+                  Catat tanggal dan nama penerima lapangan untuk{" "}
+                  <strong className="erp-num">{deliveringDo?.doNo}</strong>. Setelah
+                  berstatus <strong>DITERIMA</strong>, dokumen terkunci sebagai dasar
+                  penagihan Invoice.
+                </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="rec-name" className="text-xs font-semibold text-slate-700">
-                Nama Penerima / Kepala Gudang (Opsional)
-              </Label>
-              <Input
-                id="rec-name"
-                value={receiverNameInput}
-                onChange={(e) => setReceiverNameInput(e.target.value)}
-                placeholder="Misal: HENDRA / SITE MANAGER"
-                className="h-10 rounded-xl border-slate-300 uppercase"
-              />
-            </div>
+                <FieldGroup htmlFor="rec-date" label="Tanggal Diterima" required>
+                  <input
+                    id="rec-date"
+                    type="date"
+                    min={deliveringDo?.sentDate}
+                    value={receivedDateInput}
+                    onChange={(e) => setReceivedDateInput(e.target.value)}
+                    required
+                    className={`${enterpriseInputClass} erp-num`}
+                  />
+                </FieldGroup>
 
-            <DialogFooter className="gap-2 pt-2">
+                <FieldGroup
+                  htmlFor="rec-name"
+                  label="Nama Penerima / Kepala Gudang"
+                  hint="Opsional — tercetak pada kolom tanda tangan Penerima di Surat Jalan A4"
+                >
+                  <input
+                    id="rec-name"
+                    value={receiverNameInput}
+                    onChange={(e) => setReceiverNameInput(e.target.value)}
+                    placeholder="Misal: HENDRA / SITE MANAGER"
+                    className={`${enterpriseInputClass} uppercase`}
+                  />
+                </FieldGroup>
+              </div>
+            </EnterpriseDialogBody>
+
+            <EnterpriseDialogFooter>
               <Button
                 type="button"
                 variant="outline"
                 onClick={() => setDeliveringDo(null)}
-                className="rounded-xl border-slate-300"
+                className="h-10 w-full rounded-xl border-slate-300 px-4 text-xs font-semibold sm:h-9 sm:w-auto"
               >
                 Batal
               </Button>
               <Button
                 type="submit"
                 disabled={isMutating}
-                className="rounded-xl bg-emerald-600 text-white hover:bg-emerald-700"
+                className="h-10 w-full rounded-xl bg-emerald-600 px-5 text-xs font-semibold text-white hover:bg-emerald-700 sm:h-9 sm:w-auto"
               >
                 {isMutating ? "Menyimpan..." : "Konfirmasi Diterima"}
               </Button>
-            </DialogFooter>
+            </EnterpriseDialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
       {/* Dialog Konfirmasi Arsip */}
-      <Dialog
+      <ConfirmDialog
         open={Boolean(archivingDo)}
         onOpenChange={(open) => !open && setArchivingDo(null)}
-      >
-        <DialogContent className="rounded-2xl border-slate-200 bg-white sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold text-slate-900">
-              Arsipkan Delivery Order?
-            </DialogTitle>
-            <DialogDescription className="text-xs leading-relaxed text-slate-600">
-              Surat Jalan <strong className="text-slate-900">{archivingDo?.doNo}</strong>{" "}
-              akan disembunyikan dari daftar operasional aktif.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setArchivingDo(null)}
-              className="rounded-xl border-slate-300"
-            >
-              Batal
-            </Button>
-            <Button
-              type="button"
-              disabled={isMutating}
-              onClick={handleConfirmArchive}
-              className="rounded-xl bg-rose-600 text-white hover:bg-rose-700"
-            >
-              {isMutating ? "Mengarsipkan..." : "Ya, Arsipkan"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        icon={ConfirmArchiveIcon}
+        tone="rose"
+        title="Arsipkan Delivery Order?"
+        subtitle="Surat jalan disembunyikan dari daftar aktif"
+        badge={archivingDo?.doNo}
+        description={
+          <>
+            Surat Jalan <strong className="erp-num text-slate-900">{archivingDo?.doNo}</strong>{" "}
+            akan disembunyikan dari daftar operasional aktif.
+          </>
+        }
+        confirmLabel="Ya, Arsipkan"
+        confirmLoadingLabel="Mengarsipkan..."
+        isLoading={isMutating}
+        onConfirm={handleConfirmArchive}
+      />
     </div>
   );
 }

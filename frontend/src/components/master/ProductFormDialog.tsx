@@ -1,23 +1,26 @@
 "use client";
 
 import { useEffect } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
+import { Fuel } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
+import { formatRupiah } from "@/lib/format";
 import type { ProductItem, UpsertProductPayload } from "@/types/master";
-import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+  EnterpriseDialogBody,
+  EnterpriseDialogFooter,
+  EnterpriseDialogHeader,
+  FieldGroup,
+  FormSection,
+  InputWithAdornment,
+  ToggleSwitchCard,
+  enterpriseInputClass,
+} from "@/components/layout/FormPrimitives";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 
 const productSchema = z.object({
   code: z.string().trim().min(2, "Kode minimal 2 karakter.").max(30),
@@ -45,8 +48,10 @@ export function ProductFormDialog({
 
   const {
     register,
+    control,
     handleSubmit,
     reset,
+    setValue,
     setError,
     formState: { errors, isSubmitting },
   } = useForm<ProductFormValues>({
@@ -60,6 +65,11 @@ export function ProductFormDialog({
       isActive: true,
     },
   });
+
+  const watchedUnit = useWatch({ control, name: "unit" }) || "LITER";
+  const watchedPrice = useWatch({ control, name: "defaultPrice" }) || 0;
+  const watchedTaxable = useWatch({ control, name: "isTaxable" });
+  const watchedActive = useWatch({ control, name: "isActive" });
 
   useEffect(() => {
     if (!open) return;
@@ -119,126 +129,207 @@ export function ProductFormDialog({
     }
   };
 
+  const estDpp = watchedTaxable ? Math.round(watchedPrice / 1.11) : watchedPrice;
+  const estPpn = watchedTaxable ? Math.max(0, watchedPrice - estDpp) : 0;
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="rounded-2xl border-slate-200 bg-white sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle className="text-lg font-bold tracking-tight text-slate-900">
-            {isEdit ? "Edit Produk BBM" : "Tambah Produk BBM"}
-          </DialogTitle>
-          <DialogDescription className="text-xs text-slate-500">
-            Produk ini muncul sebagai pilihan item pada Penawaran Harga, Delivery Order,
-            dan Invoice.
-          </DialogDescription>
-        </DialogHeader>
+      <DialogContent
+        showCloseButton={false}
+        className="flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
+      >
+        <form
+          onSubmit={handleSubmit(onSubmit)}
+          className="flex min-h-0 flex-1 flex-col"
+          noValidate
+        >
+          <EnterpriseDialogHeader
+            icon={Fuel}
+            tone={isEdit ? "blue" : "slate"}
+            title={isEdit ? "Edit Produk BBM" : "Tambah Produk BBM"}
+            subtitle="Produk tampil sebagai katalog item pada Penawaran Harga, Delivery Order, dan Invoice."
+            badge={isEdit ? product?.code : "Produk Baru"}
+            badgeTone={isEdit ? "blue" : "emerald"}
+          />
 
-        {errors.root && (
-          <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
-            {errors.root.message}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="prod-code" className="text-xs font-semibold text-slate-700">
-                Kode Produk <span className="text-rose-500">*</span>
-              </Label>
-              <Input
-                id="prod-code"
-                placeholder="SOLAR-IND"
-                className="erp-num h-10 rounded-xl border-slate-300 uppercase"
-                {...register("code")}
-              />
-              {errors.code && (
-                <p className="text-xs text-rose-600">{errors.code.message}</p>
-              )}
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="prod-unit" className="text-xs font-semibold text-slate-700">
-                Satuan <span className="text-rose-500">*</span>
-              </Label>
-              <Input
-                id="prod-unit"
-                placeholder="LITER"
-                className="h-10 rounded-xl border-slate-300 uppercase"
-                {...register("unit")}
-              />
-              {errors.unit && (
-                <p className="text-xs text-rose-600">{errors.unit.message}</p>
-              )}
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="prod-name" className="text-xs font-semibold text-slate-700">
-              Nama Produk <span className="text-rose-500">*</span>
-            </Label>
-            <Input
-              id="prod-name"
-              placeholder="SOLAR INDUSTRI / HSD B50"
-              className="h-10 rounded-xl border-slate-300 uppercase"
-              {...register("name")}
-            />
-            {errors.name && (
-              <p className="text-xs text-rose-600">{errors.name.message}</p>
+          <EnterpriseDialogBody>
+            {errors.root && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
+                {errors.root.message}
+              </div>
             )}
-          </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="prod-price" className="text-xs font-semibold text-slate-700">
-              Harga Acuan Default (Rp / Satuan, Incl. PPN)
-            </Label>
-            <Input
-              id="prod-price"
-              type="number"
-              step="1"
-              min={0}
-              className="erp-num h-10 rounded-xl border-slate-300"
-              {...register("defaultPrice", {
-                setValueAs: (v) =>
-                  v === "" || Number.isNaN(Number(v)) ? 0 : Number(v),
-              })}
-            />
-            {errors.defaultPrice && (
-              <p className="text-xs text-rose-600">{errors.defaultPrice.message}</p>
-            )}
-          </div>
+            {/* Section 1: Identitas Produk */}
+            <FormSection
+              step={1}
+              title="Identitas Produk BBM"
+              description="Kode dan nama otomatis diformat huruf kapital untuk konsistensi dokumen A4"
+            >
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-12">
+                <FieldGroup
+                  htmlFor="prod-code"
+                  label="Kode Produk"
+                  required
+                  error={errors.code?.message}
+                  className="sm:col-span-5"
+                >
+                  <input
+                    id="prod-code"
+                    placeholder="SOLAR-IND"
+                    className={`${enterpriseInputClass} erp-num uppercase`}
+                    {...register("code")}
+                  />
+                </FieldGroup>
 
-          <div className="flex flex-wrap items-center gap-6 rounded-xl border border-slate-200/80 bg-slate-50/70 px-4 py-3">
-            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
-              <input
-                type="checkbox"
-                className="h-4 w-4 rounded border-slate-300 accent-slate-900"
-                {...register("isTaxable")}
-              />
-              <span>Kena PPN (11%)</span>
-            </label>
+                <FieldGroup
+                  htmlFor="prod-unit"
+                  label="Satuan"
+                  required
+                  error={errors.unit?.message}
+                  className="sm:col-span-7"
+                >
+                  <div className="space-y-1.5">
+                    <input
+                      id="prod-unit"
+                      placeholder="LITER"
+                      className={`${enterpriseInputClass} uppercase`}
+                      {...register("unit")}
+                    />
+                    <div className="flex flex-wrap gap-1">
+                      {["LITER", "DRUM", "KL"].map((u) => (
+                        <button
+                          key={u}
+                          type="button"
+                          onClick={() =>
+                            setValue("unit", u, {
+                              shouldDirty: true,
+                              shouldValidate: true,
+                            })
+                          }
+                          className={`rounded-md border px-2 py-0.5 text-[10px] font-bold transition ${
+                            watchedUnit.toUpperCase() === u
+                              ? "border-slate-900 bg-slate-900 text-white"
+                              : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                          }`}
+                        >
+                          {u}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </FieldGroup>
+              </div>
 
-            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
-              <input
-                type="checkbox"
-                className="h-4 w-4 rounded border-slate-300 accent-slate-900"
-                {...register("isActive")}
-              />
-              <span>Status Aktif</span>
-            </label>
-          </div>
+              <FieldGroup
+                htmlFor="prod-name"
+                label="Nama Produk"
+                required
+                error={errors.name?.message}
+              >
+                <input
+                  id="prod-name"
+                  placeholder="SOLAR INDUSTRI / HSD B50"
+                  className={`${enterpriseInputClass} uppercase`}
+                  {...register("name")}
+                />
+              </FieldGroup>
+            </FormSection>
 
-          <DialogFooter className="gap-2 pt-2">
+            {/* Section 2: Harga Acuan & Status Pajak */}
+            <FormSection
+              step={2}
+              title="Harga Acuan Default & Pajak"
+              description="Nilai ini dipakai sebagai harga awal saat membuat SPH atau Invoice baru"
+            >
+              <FieldGroup
+                htmlFor="prod-price"
+                label="Harga Acuan Default (Incl. PPN)"
+                error={errors.defaultPrice?.message}
+              >
+                <InputWithAdornment
+                  prefix="Rp"
+                  suffix={`/ ${watchedUnit.toUpperCase()}`}
+                >
+                  <input
+                    id="prod-price"
+                    type="number"
+                    step="1"
+                    min={0}
+                    className="erp-num h-full w-full bg-transparent px-3 text-sm font-bold text-slate-900 focus:outline-none"
+                    {...register("defaultPrice", {
+                      setValueAs: (v) =>
+                        v === "" || Number.isNaN(Number(v)) ? 0 : Number(v),
+                    })}
+                  />
+                </InputWithAdornment>
+              </FieldGroup>
+
+              {watchedPrice > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-2.5 text-[11px]">
+                  <span className="text-slate-500">
+                    Estimasi DPP:{" "}
+                    <strong className="erp-num text-slate-900">
+                      {formatRupiah(estDpp)}
+                    </strong>
+                  </span>
+                  <span className="text-slate-500">
+                    {watchedTaxable ? (
+                      <>
+                        PPN 11%:{" "}
+                        <strong className="erp-num text-blue-700">
+                          {formatRupiah(estPpn)}
+                        </strong>
+                      </>
+                    ) : (
+                      <strong className="text-slate-700">Non-PPN (0%)</strong>
+                    )}
+                  </span>
+                </div>
+              )}
+
+              <div className="space-y-2.5">
+                <ToggleSwitchCard
+                  title="Objek PPN (11%)"
+                  description="Otomatis menerapkan tarif PPN standar pada baris item SPH & Invoice."
+                  checked={Boolean(watchedTaxable)}
+                  tone="blue"
+                  onChange={(next) =>
+                    setValue("isTaxable", next, { shouldDirty: true })
+                  }
+                />
+
+                <ToggleSwitchCard
+                  title="Status Produk Aktif"
+                  description="Produk nonaktif disembunyikan dari transaksi baru tetapi histori lama tetap aman."
+                  checked={Boolean(watchedActive)}
+                  tone="emerald"
+                  onChange={(next) =>
+                    setValue("isActive", next, { shouldDirty: true })
+                  }
+                />
+              </div>
+            </FormSection>
+          </EnterpriseDialogBody>
+
+          <EnterpriseDialogFooter
+            leftSlot={
+              <span className="erp-num font-semibold text-slate-700">
+                {formatRupiah(watchedPrice)} / {watchedUnit.toUpperCase()}
+              </span>
+            }
+          >
             <Button
               type="button"
               variant="outline"
               onClick={() => onOpenChange(false)}
-              className="rounded-xl border-slate-300"
+              className="h-10 w-full rounded-xl border-slate-300 px-4 text-xs font-semibold sm:h-9 sm:w-auto"
             >
               Batal
             </Button>
             <Button
               type="submit"
               disabled={isSubmitting}
-              className="rounded-xl bg-slate-900 text-white hover:bg-slate-800"
+              className="h-10 w-full rounded-xl bg-slate-900 px-5 text-xs font-semibold text-white hover:bg-slate-800 sm:h-9 sm:w-auto"
             >
               {isSubmitting
                 ? "Menyimpan..."
@@ -246,7 +337,7 @@ export function ProductFormDialog({
                   ? "Simpan Perubahan"
                   : "Simpan Produk"}
             </Button>
-          </DialogFooter>
+          </EnterpriseDialogFooter>
         </form>
       </DialogContent>
     </Dialog>

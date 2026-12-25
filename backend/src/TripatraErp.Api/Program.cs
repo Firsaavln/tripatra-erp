@@ -3,6 +3,7 @@ using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -40,6 +41,7 @@ builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<DocumentNumberService>();
 builder.Services.AddScoped<InvoiceCalculationService>();
 builder.Services.AddScoped<DashboardService>();
+builder.Services.AddScoped<ReportService>();
 builder.Services.AddScoped<CustomerService>();
 builder.Services.AddScoped<ProductService>();
 builder.Services.AddScoped<FleetService>();
@@ -48,8 +50,6 @@ builder.Services.AddScoped<CompanySettingService>();
 builder.Services.AddScoped<QuotationService>();
 builder.Services.AddScoped<DeliveryOrderService>();
 builder.Services.AddScoped<InvoiceService>();
-builder.Services.AddScoped<ReportService>();
-
 
 // 3. CORS ketat (wajib explicit origin saat AllowCredentials aktif)
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
@@ -167,15 +167,26 @@ builder.Services
 
 builder.Services.AddAuthorization();
 
+// 6. Forwarded Headers untuk Nginx + Cloudflare Tunnel (.NET 10)
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders =
+        ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
 var app = builder.Build();
 
-if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
+var autoMigrate = app.Configuration.GetValue<bool>("Database:AutoMigrate");
+if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing") || autoMigrate)
 {
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     await DbSeeder.SeedAsync(db);
 
-    if (args.Contains("--seed-demo", StringComparer.OrdinalIgnoreCase))
+    if ((app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing")) &&
+        args.Contains("--seed-demo", StringComparer.OrdinalIgnoreCase))
     {
         var docNumbers = scope.ServiceProvider.GetRequiredService<DocumentNumberService>();
         var invoiceCalc = scope.ServiceProvider.GetRequiredService<InvoiceCalculationService>();
@@ -184,7 +195,7 @@ if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
     }
 }
 
-
+app.UseForwardedHeaders();
 app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseExceptionHandler();
 

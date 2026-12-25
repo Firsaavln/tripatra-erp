@@ -5,19 +5,23 @@ import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
+import { Building2 } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { CustomerItem, UpsertCustomerPayload } from "@/types/master";
-import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+  EnterpriseDialogBody,
+  EnterpriseDialogFooter,
+  EnterpriseDialogHeader,
+  FieldGroup,
+  FormSection,
+  InputWithAdornment,
+  SegmentedControl,
+  ToggleSwitchCard,
+  enterpriseInputClass,
+  enterpriseTextareaClass,
+} from "@/components/layout/FormPrimitives";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 
 const customerSchema = z.object({
   code: z.string().trim().min(2, "Kode minimal 2 karakter.").max(30),
@@ -85,6 +89,8 @@ export function CustomerFormDialog({
   });
 
   const paymentTerm = useWatch({ control, name: "defaultPaymentTerm" });
+  const watchedTempoDays = useWatch({ control, name: "defaultTempoDays" }) ?? 0;
+  const watchedActive = useWatch({ control, name: "isActive" });
 
   useEffect(() => {
     if (!open) return;
@@ -169,218 +175,303 @@ export function CustomerFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl border-slate-200 bg-white sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle className="text-lg font-bold tracking-tight text-slate-900">
-            {isEdit ? "Edit Data Customer" : "Tambah Customer Baru"}
-          </DialogTitle>
-          <DialogDescription className="text-xs text-slate-500">
-            Identitas ini digunakan otomatis sebagai tujuan resmi pada Penawaran Harga,
-            Delivery Order, dan Invoice PPN 11%.
-          </DialogDescription>
-        </DialogHeader>
+      <DialogContent
+        showCloseButton={false}
+        className="flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"
+      >
+        <form
+          onSubmit={handleSubmit(onSubmit)}
+          className="flex min-h-0 flex-1 flex-col"
+          noValidate
+        >
+          <EnterpriseDialogHeader
+            icon={Building2}
+            tone={isEdit ? "blue" : "slate"}
+            title={isEdit ? "Edit Data Customer" : "Tambah Customer Baru"}
+            subtitle="Identitas ini digunakan otomatis sebagai tujuan resmi pada SPH, Delivery Order, dan Invoice PPN 11%."
+            badge={isEdit ? customer?.code : "Mitra Baru"}
+            badgeTone={isEdit ? "blue" : "emerald"}
+          />
 
-        {errors.root && (
-          <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
-            {errors.root.message}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
-          {/* Baris 1: Kode & Nama */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="cust-code" className="text-xs font-semibold text-slate-700">
-                Kode Customer <span className="text-rose-500">*</span>
-              </Label>
-              <Input
-                id="cust-code"
-                placeholder="CUST-004"
-                className="erp-num h-10 rounded-xl border-slate-300 uppercase"
-                {...register("code")}
-              />
-              {errors.code && (
-                <p className="text-xs text-rose-600">{errors.code.message}</p>
-              )}
-            </div>
-
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="cust-name" className="text-xs font-semibold text-slate-700">
-                Nama Perusahaan / Pembeli <span className="text-rose-500">*</span>
-              </Label>
-              <Input
-                id="cust-name"
-                placeholder="PT. CONTOH ENERGI NUSANTARA"
-                className="h-10 rounded-xl border-slate-300"
-                {...register("name")}
-              />
-              {errors.name && (
-                <p className="text-xs text-rose-600">{errors.name.message}</p>
-              )}
-            </div>
-          </div>
-
-          {/* Baris 2: NPWP & Jabatan Kop */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="cust-npwp" className="text-xs font-semibold text-slate-700">
-                NPWP Pembeli
-              </Label>
-              <Input
-                id="cust-npwp"
-                placeholder="00.000.000.0-000.000"
-                className="erp-num h-10 rounded-xl border-slate-300"
-                {...register("npwp")}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label
-                htmlFor="cust-pic-title"
-                className="text-xs font-semibold text-slate-700"
-              >
-                Jabatan Penerima (Kop Surat) <span className="text-rose-500">*</span>
-              </Label>
-              <Input
-                id="cust-pic-title"
-                placeholder="Pimpinan / Direktur / Purchasing"
-                className="h-10 rounded-xl border-slate-300"
-                {...register("picTitle")}
-              />
-              {errors.picTitle && (
-                <p className="text-xs text-rose-600">{errors.picTitle.message}</p>
-              )}
-            </div>
-          </div>
-
-          {/* Baris 3: Alamat */}
-          <div className="space-y-1.5">
-            <Label htmlFor="cust-address" className="text-xs font-semibold text-slate-700">
-              Alamat Lengkap <span className="text-rose-500">*</span>
-            </Label>
-            <textarea
-              id="cust-address"
-              rows={3}
-              placeholder="Alamat lengkap pengiriman atau penagihan..."
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
-              {...register("address")}
-            />
-            {errors.address && (
-              <p className="text-xs text-rose-600">{errors.address.message}</p>
-            )}
-          </div>
-
-          {/* Baris 4: Kontak PIC */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="cust-pic-name" className="text-xs font-semibold text-slate-700">
-                Nama PIC
-              </Label>
-              <Input
-                id="cust-pic-name"
-                placeholder="Nama kontak"
-                className="h-10 rounded-xl border-slate-300"
-                {...register("picName")}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="cust-phone" className="text-xs font-semibold text-slate-700">
-                Telepon / WhatsApp
-              </Label>
-              <Input
-                id="cust-phone"
-                placeholder="0812-xxxx-xxxx"
-                className="erp-num h-10 rounded-xl border-slate-300"
-                {...register("phone")}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="cust-email" className="text-xs font-semibold text-slate-700">
-                Email
-              </Label>
-              <Input
-                id="cust-email"
-                type="email"
-                placeholder="finance@mitra.co.id"
-                className="h-10 rounded-xl border-slate-300"
-                {...register("email")}
-              />
-              {errors.email && (
-                <p className="text-xs text-rose-600">{errors.email.message}</p>
-              )}
-            </div>
-          </div>
-
-          {/* Baris 5: Termin Pembayaran & Status */}
-          <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 sm:grid-cols-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="cust-term" className="text-xs font-semibold text-slate-700">
-                Termin Default
-              </Label>
-              <select
-                id="cust-term"
-                className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
-                {...register("defaultPaymentTerm")}
-              >
-                <option value="COD">COD / Tunai (DO Putih)</option>
-                <option value="TEMPO">TEMPO (DO Merah)</option>
-              </select>
-            </div>
-
-            {paymentTerm === "TEMPO" && (
-              <div className="space-y-1.5">
-                <Label
-                  htmlFor="cust-tempo"
-                  className="text-xs font-semibold text-slate-700"
-                >
-                  Jatuh Tempo (Hari)
-                </Label>
-                <Input
-                  id="cust-tempo"
-                  type="number"
-                  min={1}
-                  max={365}
-                  className="erp-num h-10 rounded-xl border-slate-300 bg-white"
-                  {...register("defaultTempoDays", {
-                    setValueAs: (v) =>
-                      v === "" || Number.isNaN(Number(v)) ? 14 : Number(v),
-                  })}
-                />
-                {errors.defaultTempoDays && (
-                  <p className="text-xs text-rose-600">
-                    {errors.defaultTempoDays.message}
-                  </p>
-                )}
+          <EnterpriseDialogBody>
+            {errors.root && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
+                {errors.root.message}
               </div>
             )}
 
-            <div className="flex items-end pb-2">
-              <label className="inline-flex cursor-pointer items-center gap-2.5 text-sm font-medium text-slate-700">
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 rounded border-slate-300 accent-slate-900"
-                  {...register("isActive")}
-                />
-                <span>Status Aktif</span>
-              </label>
-            </div>
-          </div>
+            {/* Section 1: Identitas & Pajak */}
+            <FormSection
+              step={1}
+              title="Identitas Perusahaan & Pajak"
+              description="Kode mitra terisi otomatis dan dapat disesuaikan sesuai standar internal"
+            >
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-12">
+                <FieldGroup
+                  htmlFor="cust-code"
+                  label="Kode Customer"
+                  required
+                  error={errors.code?.message}
+                  className="sm:col-span-4"
+                >
+                  <input
+                    id="cust-code"
+                    placeholder="CUST-004"
+                    className={`${enterpriseInputClass} erp-num uppercase`}
+                    {...register("code")}
+                  />
+                </FieldGroup>
 
-          <DialogFooter className="gap-2 pt-2">
+                <FieldGroup
+                  htmlFor="cust-name"
+                  label="Nama Perusahaan / Pembeli"
+                  required
+                  error={errors.name?.message}
+                  className="sm:col-span-8"
+                >
+                  <input
+                    id="cust-name"
+                    placeholder="PT. CONTOH ENERGI NUSANTARA"
+                    className={enterpriseInputClass}
+                    {...register("name")}
+                  />
+                </FieldGroup>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                <FieldGroup
+                  htmlFor="cust-npwp"
+                  label="NPWP Pembeli"
+                  hint="Tercetak otomatis pada faktur pajak / Invoice"
+                >
+                  <input
+                    id="cust-npwp"
+                    placeholder="00.000.000.0-000.000"
+                    className={`${enterpriseInputClass} erp-num`}
+                    {...register("npwp")}
+                  />
+                </FieldGroup>
+
+                <FieldGroup
+                  htmlFor="cust-pic-title"
+                  label="Jabatan Penerima (Kop Surat)"
+                  required
+                  error={errors.picTitle?.message}
+                >
+                  <div className="space-y-1.5">
+                    <input
+                      id="cust-pic-title"
+                      placeholder="Pimpinan / Direktur / Purchasing"
+                      className={enterpriseInputClass}
+                      {...register("picTitle")}
+                    />
+                    <div className="flex flex-wrap gap-1">
+                      {["Pimpinan", "Direktur", "Purchasing"].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() =>
+                            setValue("picTitle", preset, {
+                              shouldDirty: true,
+                              shouldValidate: true,
+                            })
+                          }
+                          className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-600 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900"
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </FieldGroup>
+              </div>
+            </FormSection>
+
+            {/* Section 2: Alamat & Kontak PIC */}
+            <FormSection
+              step={2}
+              title="Alamat Pengiriman & Kontak PIC"
+              description="Digunakan sebagai default lokasi bongkar dan pengiriman dokumen penagihan"
+            >
+              <FieldGroup
+                htmlFor="cust-address"
+                label="Alamat Lengkap"
+                required
+                error={errors.address?.message}
+              >
+                <textarea
+                  id="cust-address"
+                  rows={3}
+                  placeholder="Alamat lengkap pengiriman atau penagihan..."
+                  className={enterpriseTextareaClass}
+                  {...register("address")}
+                />
+              </FieldGroup>
+
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+                <FieldGroup htmlFor="cust-pic-name" label="Nama PIC">
+                  <input
+                    id="cust-pic-name"
+                    placeholder="Nama kontak"
+                    className={enterpriseInputClass}
+                    {...register("picName")}
+                  />
+                </FieldGroup>
+
+                <FieldGroup htmlFor="cust-phone" label="Telepon / WhatsApp">
+                  <input
+                    id="cust-phone"
+                    placeholder="0812-xxxx-xxxx"
+                    className={`${enterpriseInputClass} erp-num`}
+                    {...register("phone")}
+                  />
+                </FieldGroup>
+
+                <FieldGroup
+                  htmlFor="cust-email"
+                  label="Email"
+                  error={errors.email?.message}
+                >
+                  <input
+                    id="cust-email"
+                    type="email"
+                    placeholder="finance@mitra.co.id"
+                    className={enterpriseInputClass}
+                    {...register("email")}
+                  />
+                </FieldGroup>
+              </div>
+            </FormSection>
+
+            {/* Section 3: Termin Default & Status */}
+            <FormSection
+              step={3}
+              title="Termin Pembayaran Default & Status"
+              description="Menentukan warna lembar Surat Jalan (DO) dan jatuh tempo Invoice secara otomatis"
+            >
+              <div className="space-y-3.5">
+                <div className="space-y-1.5">
+                  <span className="block text-xs font-semibold text-slate-700">
+                    Skema Termin Default
+                  </span>
+                  <SegmentedControl
+                    value={paymentTerm ?? "COD"}
+                    onChange={(next) => {
+                      setValue("defaultPaymentTerm", next, { shouldDirty: true });
+                      if (next === "TEMPO" && watchedTempoDays <= 0) {
+                        setValue("defaultTempoDays", 14, { shouldDirty: true });
+                      }
+                      if (next === "COD") {
+                        setValue("defaultTempoDays", 0, { shouldDirty: true });
+                      }
+                    }}
+                    options={[
+                      {
+                        value: "COD",
+                        label: "COD / Tunai (DO Putih)",
+                        description: "Pelunasan langsung saat atau sebelum bongkar",
+                      },
+                      {
+                        value: "TEMPO",
+                        label: "TEMPO / Kredit (DO Merah)",
+                        description: "Penagihan berkala sesuai hari jatuh tempo",
+                      },
+                    ]}
+                  />
+                </div>
+
+                {paymentTerm === "TEMPO" && (
+                  <FieldGroup
+                    htmlFor="cust-tempo"
+                    label="Lama Jatuh Tempo Default"
+                    error={errors.defaultTempoDays?.message}
+                  >
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                      <div className="sm:w-44">
+                        <InputWithAdornment suffix="Hari">
+                          <input
+                            id="cust-tempo"
+                            type="number"
+                            min={1}
+                            max={365}
+                            className="erp-num h-full w-full bg-transparent px-3 text-sm font-bold text-slate-900 focus:outline-none"
+                            {...register("defaultTempoDays", {
+                              setValueAs: (v) =>
+                                v === "" || Number.isNaN(Number(v)) ? 14 : Number(v),
+                            })}
+                          />
+                        </InputWithAdornment>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {[7, 14, 30, 45].map((days) => (
+                          <button
+                            key={days}
+                            type="button"
+                            onClick={() =>
+                              setValue("defaultTempoDays", days, {
+                                shouldDirty: true,
+                                shouldValidate: true,
+                              })
+                            }
+                            className={`erp-num rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                              watchedTempoDays === days
+                                ? "border-slate-900 bg-slate-900 text-white"
+                                : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                            }`}
+                          >
+                            {days} Hr
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </FieldGroup>
+                )}
+
+                <ToggleSwitchCard
+                  title="Status Mitra Aktif"
+                  description="Nonaktifkan bila mitra sudah tidak beroperasi agar tidak muncul pada pilihan transaksi baru."
+                  checked={Boolean(watchedActive)}
+                  tone="emerald"
+                  onChange={(next) =>
+                    setValue("isActive", next, { shouldDirty: true })
+                  }
+                />
+              </div>
+            </FormSection>
+          </EnterpriseDialogBody>
+
+          <EnterpriseDialogFooter
+            leftSlot={
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`rounded-md px-2 py-0.5 text-[10.5px] font-bold uppercase ${
+                    paymentTerm === "TEMPO"
+                      ? "bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200"
+                      : "bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-200"
+                  }`}
+                >
+                  {paymentTerm === "TEMPO"
+                    ? `TEMPO ${watchedTempoDays || 14} Hari`
+                    : "COD / Tunai"}
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  {watchedActive ? "Tampil di transaksi baru" : "Disembunyikan dari transaksi"}
+                </span>
+              </div>
+            }
+          >
             <Button
               type="button"
               variant="outline"
               onClick={() => onOpenChange(false)}
-              className="rounded-xl border-slate-300"
+              className="h-10 w-full rounded-xl border-slate-300 px-4 text-xs font-semibold sm:h-9 sm:w-auto"
             >
               Batal
             </Button>
             <Button
               type="submit"
               disabled={isSubmitting}
-              className="rounded-xl bg-slate-900 text-white hover:bg-slate-800"
+              className="h-10 w-full rounded-xl bg-slate-900 px-5 text-xs font-semibold text-white hover:bg-slate-800 sm:h-9 sm:w-auto"
             >
               {isSubmitting
                 ? "Menyimpan..."
@@ -388,7 +479,7 @@ export function CustomerFormDialog({
                   ? "Simpan Perubahan"
                   : "Simpan Customer"}
             </Button>
-          </DialogFooter>
+          </EnterpriseDialogFooter>
         </form>
       </DialogContent>
     </Dialog>

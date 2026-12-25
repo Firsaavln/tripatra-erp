@@ -8,6 +8,7 @@ import { z } from "zod";
 import { toast } from "sonner";
 import { Building2, Phone, Save, ShieldAlert } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
+import { hasPermission } from "@/lib/permissions";
 import type { AuthUser } from "@/types/api";
 import type {
   CompanySetting,
@@ -38,16 +39,17 @@ type SettingsFormValues = z.infer<typeof settingsSchema>;
 export default function CompanySettingsPage() {
   const queryClient = useQueryClient();
 
-  const { data: currentUser } = useQuery({
+  const { data: currentUser, isLoading: isAuthLoading } = useQuery({
     queryKey: ["auth-me"],
     queryFn: () => apiFetch<AuthUser>("/auth/me"),
   });
 
-  const isSuperadmin = currentUser?.role === "superadmin";
+  const canManageCompany = hasPermission(currentUser, "master.company.manage");
 
   const { data: setting, isLoading } = useQuery({
     queryKey: ["company-settings"],
     queryFn: () => apiFetch<CompanySetting>("/master/company-settings"),
+    enabled: canManageCompany,
   });
 
   const {
@@ -113,7 +115,22 @@ export default function CompanySettingsPage() {
         body: JSON.stringify(payload),
       });
       queryClient.setQueryData(["company-settings"], updated);
+      reset({
+        companyName: updated.companyName,
+        tagline: updated.tagline ?? "",
+        address: updated.address,
+        city: updated.city,
+        npwp: updated.npwp,
+        phonePrimary: updated.phonePrimary,
+        phoneSecondary: updated.phoneSecondary ?? "",
+        complaintPhone: updated.complaintPhone ?? "",
+        directorName: updated.directorName,
+        directorTitle: updated.directorTitle,
+        defaultPpnRate: updated.defaultPpnRate,
+      });
       queryClient.invalidateQueries({ queryKey: ["public-branding"] });
+      queryClient.invalidateQueries({ queryKey: ["quotation-form-options"] });
+      queryClient.invalidateQueries({ queryKey: ["invoice-form-options"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       toast.success("Profil perusahaan & kop surat berhasil disimpan.");
     } catch (err) {
@@ -124,6 +141,32 @@ export default function CompanySettingsPage() {
       );
     }
   };
+
+  if (isAuthLoading) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-16 w-full rounded-2xl" />
+        <Skeleton className="h-64 w-full rounded-2xl" />
+      </div>
+    );
+  }
+
+  if (!canManageCompany) {
+    return (
+      <SectionCard>
+        <div className="flex flex-col items-center justify-center py-14 text-center">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
+            <ShieldAlert className="h-6 w-6" />
+          </div>
+          <h2 className="text-base font-bold text-slate-900">Akses Terbatas</h2>
+          <p className="mt-1 max-w-md text-xs leading-relaxed text-slate-500">
+            Role akun Anda tidak memiliki izin <strong>Kelola Profil Perusahaan</strong>.
+            Hubungi Superadmin jika Anda perlu mengubah kop surat, NPWP, atau tarif PPN default.
+          </p>
+        </div>
+      </SectionCard>
+    );
+  }
 
   if (isLoading) {
     return (
@@ -144,14 +187,6 @@ export default function CompanySettingsPage() {
         subtitle="Identitas resmi untuk kop cetakan A4 Penawaran Harga (SPH), Delivery Order (DO), Invoice, dan tarif PPN default"
       />
 
-      {!isSuperadmin && (
-        <div className="flex items-center gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800">
-          <ShieldAlert className="h-4 w-4 shrink-0" />
-          Hanya role Superadmin yang dapat mengubah profil perusahaan. Tampilan di bawah
-          bersifat baca saja.
-        </div>
-      )}
-
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 3xl:gap-6">
         {/* Kiri: Form Konfigurasi (7 Kolom) */}
         <SectionCard
@@ -160,7 +195,7 @@ export default function CompanySettingsPage() {
           subtitle="Perubahan langsung diterapkan ke seluruh dokumen baru dan branding aplikasi"
         >
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
-            <fieldset disabled={!isSuperadmin} className="space-y-4">
+            <fieldset disabled={!canManageCompany} className="space-y-4">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label htmlFor="co-name" className="text-xs font-semibold text-slate-700">
@@ -323,18 +358,16 @@ export default function CompanySettingsPage() {
               </div>
             </fieldset>
 
-            {isSuperadmin && (
-              <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
-                <Button
-                  type="submit"
-                  disabled={isSubmitting || !isDirty}
-                  className="h-10 gap-2 rounded-xl bg-slate-900 px-5 text-xs font-semibold text-white hover:bg-slate-800"
-                >
-                  <Save className="h-4 w-4" />
-                  {isSubmitting ? "Menyimpan..." : "Simpan Perubahan"}
-                </Button>
-              </div>
-            )}
+            <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
+              <Button
+                type="submit"
+                disabled={isSubmitting || !isDirty}
+                className="h-10 gap-2 rounded-xl bg-slate-900 px-5 text-xs font-semibold text-white hover:bg-slate-800"
+              >
+                <Save className="h-4 w-4" />
+                {isSubmitting ? "Menyimpan..." : "Simpan Perubahan"}
+              </Button>
+            </div>
           </form>
         </SectionCard>
 
@@ -348,14 +381,11 @@ export default function CompanySettingsPage() {
             {/* Header Kop */}
             <div className="border-b-2 border-slate-900 pb-4">
               <div className="flex items-start gap-3">
-                {/* <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-xs font-extrabold text-white">
-                  TES
-                </div> */}
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                src="/images/logo-icon.png"
-                alt="Logo Perusahaan"
-                className="h-12 w-12 shrink-0 object-contain"
+                  src="/images/logo-icon.png"
+                  alt="Logo Perusahaan"
+                  className="h-12 w-12 shrink-0 object-contain"
                 />
 
                 <div className="min-w-0">
@@ -403,7 +433,7 @@ export default function CompanySettingsPage() {
                 <p className="text-[10px] text-slate-500">
                   {preview.city || "Pangkalpinang"}, 24 Des 2026
                 </p>
-                <div className="my-5 h-px w-36 bg-slate-200 ml-auto" />
+                <div className="my-5 ml-auto h-px w-36 bg-slate-200" />
                 <p className="font-bold text-slate-900">
                   {preview.directorName || "ULFIN SANJAYA, S.H."}
                 </p>

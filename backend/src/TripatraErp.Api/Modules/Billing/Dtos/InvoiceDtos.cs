@@ -153,7 +153,7 @@ public sealed record UpsertInvoiceItemRequest(
     [Range(1, long.MaxValue)] long ProductId,
     [Required, MaxLength(250)] string DescriptionSnapshot,
     [Range(0.01, 10_000_000)] decimal QtyLiter,
-    [Range(0, 999_999_999)] decimal InputPrice
+    [Range(0.01, 999_999_999)] decimal InputPrice
 );
 
 public sealed record UpsertInvoiceRequest(
@@ -172,7 +172,7 @@ public sealed record UpsertInvoiceRequest(
 public sealed record CreateInvoicePaymentRequest(
     long? BankAccountId,
     [Required] DateOnly PaymentDate,
-    [Range(1, 999_999_999_999)] decimal Amount,
+    [Range(0.01, 999_999_999_999)] decimal Amount,
     [MaxLength(100)] string? ReferenceNo,
     [MaxLength(500)] string? Notes
 );

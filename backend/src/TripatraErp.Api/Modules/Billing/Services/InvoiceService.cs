@@ -19,6 +19,9 @@ public sealed class InvoiceService(
     private static readonly HashSet<string> ValidStatuses =
         ["unpaid", "partial", "paid", "void", "overdue"];
 
+    private bool IsPostgres =>
+        db.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
+
     public async Task<InvoiceListResponseDto> GetListAsync(
         string? search,
         string? status,
@@ -169,7 +172,6 @@ public sealed class InvoiceService(
 
         var productPriceMap = products.ToDictionary(p => p.Id, p => p.DefaultPrice);
 
-        // Cari semua DO yang sudah ditagihkan pada invoice aktif (kecuali invoice yang sedang diedit)
         var billedDoIdsQuery = db.InvoiceItems.AsNoTracking()
             .Where(ii => ii.DeliveryOrderId.HasValue && ii.Invoice.PaymentStatus != "void");
 
@@ -184,13 +186,12 @@ public sealed class InvoiceService(
             .ToListAsync(ct);
 
         var unbilledDos = await db.DeliveryOrders.AsNoTracking()
-            .Where(d => d.Status != "cancelled" && !billedDoIds.Contains(d.Id))
+            .Where(d => (d.Status == "delivered" || d.Status == "dispatched") && !billedDoIds.Contains(d.Id))
             .OrderByDescending(d => d.SentDate)
             .ThenByDescending(d => d.Id)
             .Take(100)
             .ToListAsync(ct);
 
-        // Ambil harga penawaran (SPH) jika DO terhubung ke Quotation
         var quotIds = unbilledDos
             .Where(d => d.QuotationId.HasValue)
             .Select(d => d.QuotationId!.Value)
@@ -285,6 +286,11 @@ public sealed class InvoiceService(
         long? userId,
         CancellationToken ct = default)
     {
+        var useTx = db.Database.IsRelational();
+        await using var tx = useTx ? await db.Database.BeginTransactionAsync(ct) : null;
+
+        await LockDeliveryOrdersForUpdateAsync(req, ct);
+
         var validationError = await ValidateUpsertAsync(req, excludeInvoiceId: null, ct);
         if (validationError is not null)
             return (null, validationError);
@@ -304,8 +310,6 @@ public sealed class InvoiceService(
             normalizedTaxMode,
             req.PpnRate
         );
-
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
 
         var invoiceNo = await documentNumberService.GenerateAsync(
             DocumentNumberService.TypeInvoice, req.InvoiceDate, ct);
@@ -345,7 +349,7 @@ public sealed class InvoiceService(
 
         db.Invoices.Add(entity);
         await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
 
         return (await GetByIdAsync(entity.Id, ct), null);
     }
@@ -355,6 +359,12 @@ public sealed class InvoiceService(
         UpsertInvoiceRequest req,
         CancellationToken ct = default)
     {
+        var useTx = db.Database.IsRelational();
+        await using var tx = useTx ? await db.Database.BeginTransactionAsync(ct) : null;
+
+        await LockInvoiceForUpdateAsync(id, ct);
+        await LockDeliveryOrdersForUpdateAsync(req, ct);
+
         var entity = await db.Invoices
             .Include(i => i.Items)
             .FirstOrDefaultAsync(i => i.Id == id, ct);
@@ -414,6 +424,8 @@ public sealed class InvoiceService(
         }).ToList();
 
         await db.SaveChangesAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
+
         return (await GetByIdAsync(entity.Id, ct), false, null);
     }
 
@@ -423,6 +435,11 @@ public sealed class InvoiceService(
         long? userId,
         CancellationToken ct = default)
     {
+        var useTx = db.Database.IsRelational();
+        await using var tx = useTx ? await db.Database.BeginTransactionAsync(ct) : null;
+
+        await LockInvoiceForUpdateAsync(invoiceId, ct);
+
         var invoice = await db.Invoices
             .Include(i => i.Payments)
             .FirstOrDefaultAsync(i => i.Id == invoiceId, ct);
@@ -447,9 +464,9 @@ public sealed class InvoiceService(
 
         if (req.BankAccountId.HasValue)
         {
-            var bankExists = await db.BankAccounts.AnyAsync(b => b.Id == req.BankAccountId.Value, ct);
+            var bankExists = await db.BankAccounts.AnyAsync(b => b.Id == req.BankAccountId.Value && b.IsActive, ct);
             if (!bankExists)
-                return (null, false, "Rekening bank tujuan tidak ditemukan.");
+                return (null, false, "Rekening bank tujuan tidak ditemukan atau sudah tidak aktif.");
         }
 
         var payment = new InvoicePayment
@@ -468,6 +485,8 @@ public sealed class InvoiceService(
         RecalculatePaymentState(invoice);
 
         await db.SaveChangesAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
+
         return (await GetByIdAsync(invoice.Id, ct), false, null);
     }
 
@@ -476,6 +495,11 @@ public sealed class InvoiceService(
         long paymentId,
         CancellationToken ct = default)
     {
+        var useTx = db.Database.IsRelational();
+        await using var tx = useTx ? await db.Database.BeginTransactionAsync(ct) : null;
+
+        await LockInvoiceForUpdateAsync(invoiceId, ct);
+
         var invoice = await db.Invoices
             .Include(i => i.Payments)
             .FirstOrDefaultAsync(i => i.Id == invoiceId, ct);
@@ -495,6 +519,8 @@ public sealed class InvoiceService(
         RecalculatePaymentState(invoice);
 
         await db.SaveChangesAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
+
         return (await GetByIdAsync(invoice.Id, ct), false, null);
     }
 
@@ -502,6 +528,11 @@ public sealed class InvoiceService(
         long id,
         CancellationToken ct = default)
     {
+        var useTx = db.Database.IsRelational();
+        await using var tx = useTx ? await db.Database.BeginTransactionAsync(ct) : null;
+
+        await LockInvoiceForUpdateAsync(id, ct);
+
         var invoice = await db.Invoices.FirstOrDefaultAsync(i => i.Id == id, ct);
         if (invoice is null)
             return (null, true, null);
@@ -514,6 +545,7 @@ public sealed class InvoiceService(
 
         invoice.PaymentStatus = "void";
         await db.SaveChangesAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
 
         return (await GetByIdAsync(id, ct), false, null);
     }
@@ -526,12 +558,35 @@ public sealed class InvoiceService(
         if (invoice is null)
             return (true, null);
 
-        if (invoice.PaidAmount > 0m || invoice.PaymentStatus == "paid")
-            return (false, "Invoice yang sudah memiliki catatan pembayaran tidak boleh diarsipkan demi audit.");
+        if (invoice.PaymentStatus != "void")
+            return (false, "Hanya invoice berstatus VOID yang boleh diarsipkan. Lakukan VOID terlebih dahulu demi integritas urutan faktur.");
 
         invoice.DeletedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
         return (false, null);
+    }
+
+    private async Task LockInvoiceForUpdateAsync(long invoiceId, CancellationToken ct)
+    {
+        if (!IsPostgres) return;
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM billing.invoices WHERE id = {invoiceId} FOR UPDATE", ct);
+    }
+
+    private async Task LockDeliveryOrdersForUpdateAsync(UpsertInvoiceRequest req, CancellationToken ct)
+    {
+        if (!IsPostgres) return;
+        var doIds = req.Items
+            .Where(i => i.DeliveryOrderId.HasValue)
+            .Select(i => i.DeliveryOrderId!.Value)
+            .Distinct()
+            .OrderBy(id => id)
+            .ToArray();
+
+        if (doIds.Length == 0) return;
+
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM logistics.delivery_orders WHERE id = ANY({doIds}) FOR UPDATE", ct);
     }
 
     private async Task<string?> ValidateUpsertAsync(
@@ -539,8 +594,26 @@ public sealed class InvoiceService(
         long? excludeInvoiceId,
         CancellationToken ct)
     {
+        if (req.Items.Count == 0)
+            return "Invoice minimal harus memiliki 1 baris item.";
+
         if (req.DueDate < req.InvoiceDate)
             return "Tanggal jatuh tempo (Due Date) tidak boleh lebih awal dari tanggal invoice.";
+
+        if (req.PpnRate < 0m || req.PpnRate > 100m)
+            return "Tarif PPN harus berada di antara 0% sampai 100%.";
+
+        if (string.IsNullOrWhiteSpace(req.PaymentMethod))
+            return "Metode pembayaran wajib diisi.";
+
+        if (req.Items.Any(i => i.QtyLiter <= 0m))
+            return "Volume (Qty Liter) pada setiap baris item harus lebih besar dari 0.";
+
+        if (req.Items.Any(i => i.InputPrice <= 0m))
+            return "Harga satuan pada setiap baris item harus lebih besar dari 0.";
+
+        if (req.Items.Any(i => string.IsNullOrWhiteSpace(i.DescriptionSnapshot)))
+            return "Deskripsi item invoice tidak boleh kosong.";
 
         var taxMode = req.TaxMode.Trim().ToLowerInvariant();
         if (taxMode is not ("inclusive" or "exclusive"))
@@ -551,13 +624,21 @@ public sealed class InvoiceService(
         if (!customerActive)
             return "Customer tidak ditemukan atau sudah tidak aktif.";
 
+        if (req.QuotationId.HasValue)
+        {
+            var quotationValid = await db.Quotations.AsNoTracking()
+                .AnyAsync(q => q.Id == req.QuotationId.Value && q.CustomerId == req.CustomerId, ct);
+            if (!quotationValid)
+                return "Referensi Penawaran Harga (SPH) tidak ditemukan atau bukan milik customer ini.";
+        }
+
         var productIds = req.Items.Select(i => i.ProductId).Distinct().ToList();
         var validProductCount = await db.Products.AsNoTracking()
-            .CountAsync(p => productIds.Contains(p.Id), ct);
+            .CountAsync(p => productIds.Contains(p.Id) && (excludeInvoiceId.HasValue || p.IsActive), ct);
         if (validProductCount != productIds.Count)
-            return "Salah satu produk BBM pada item invoice tidak valid.";
+            return "Salah satu produk BBM pada item invoice tidak ditemukan atau sudah tidak aktif.";
 
-        // Validasi anti double-billing DO
+        // Validasi menyeluruh Delivery Order: duplikat, eksistensi, kepemilikan customer, status, & anti double-billing
         var doIds = req.Items
             .Where(i => i.DeliveryOrderId.HasValue)
             .Select(i => i.DeliveryOrderId!.Value)
@@ -568,6 +649,22 @@ public sealed class InvoiceService(
 
         if (doIds.Count > 0)
         {
+            var dos = await db.DeliveryOrders.AsNoTracking()
+                .Where(d => doIds.Contains(d.Id))
+                .Select(d => new { d.Id, d.DoNo, d.CustomerId, d.Status })
+                .ToListAsync(ct);
+
+            if (dos.Count != doIds.Count)
+                return "Salah satu Delivery Order yang dipilih tidak ditemukan atau telah diarsipkan.";
+
+            var wrongCustomerDo = dos.FirstOrDefault(d => d.CustomerId != req.CustomerId);
+            if (wrongCustomerDo is not null)
+                return $"Delivery Order '{wrongCustomerDo.DoNo}' milik customer lain dan tidak dapat ditagihkan ke customer ini.";
+
+            var invalidStatusDo = dos.FirstOrDefault(d => d.Status is not ("delivered" or "dispatched"));
+            if (invalidStatusDo is not null)
+                return $"Delivery Order '{invalidStatusDo.DoNo}' berstatus '{invalidStatusDo.Status.ToUpperInvariant()}' sehingga tidak dapat ditagihkan.";
+
             var conflictDoNo = await db.InvoiceItems.AsNoTracking()
                 .Where(ii =>
                     ii.DeliveryOrderId.HasValue &&

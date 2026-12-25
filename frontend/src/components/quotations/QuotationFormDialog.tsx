@@ -6,24 +6,28 @@ import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
-import { Plus, Trash2 } from "lucide-react";
+import { FileText, Plus, Trash2 } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
+import { formatRupiah } from "@/lib/format";
 import type {
   QuotationDetail,
   QuotationFormOptions,
   UpsertQuotationPayload,
 } from "@/types/quotations";
-import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+  EnterpriseDialogBody,
+  EnterpriseDialogFooter,
+  EnterpriseDialogHeader,
+  FieldGroup,
+  FormSection,
+  InputWithAdornment,
+  ToggleSwitch,
+  enterpriseInputClass,
+  enterpriseSelectClass,
+  enterpriseTextareaClass,
+} from "@/components/layout/FormPrimitives";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 
 const lineItemSchema = z.object({
   productId: z.number().int().min(1, "Pilih produk BBM."),
@@ -55,6 +59,7 @@ function todayIso(): string {
 
 function addDaysIso(isoDate: string, days: number): string {
   const [y, m, d] = isoDate.split("-").map(Number);
+  if (!y || !m || !d) return isoDate;
   const dt = new Date(y, m - 1, d + days);
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
 }
@@ -184,7 +189,15 @@ export function QuotationFormDialog({
     const prod = options?.products.find((p) => p.id === productId);
     if (!prod) return;
     setValue(`items.${index}.pricePerLiter`, prod.defaultPrice);
-    setValue(`items.${index}.ppnRate`, prod.isTaxable ? (options?.defaultPpnRate ?? 11) : 0);
+    setValue(
+      `items.${index}.ppnRate`,
+      prod.isTaxable ? (options?.defaultPpnRate ?? 11) : 0
+    );
+  };
+
+  const applyValidDays = (days: number) => {
+    const base = getValues("quotationDate") || todayIso();
+    setValue("validUntil", addDaysIso(base, days), { shouldDirty: true });
   };
 
   const handleAddLine = () => {
@@ -242,330 +255,452 @@ export function QuotationFormDialog({
     }
   };
 
+  const docNoBadge = isEdit
+    ? existingDetail?.quotationNo ?? "..."
+    : options?.nextQuotationNoPreview ?? "Auto-Number";
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto rounded-2xl border-slate-200 bg-white sm:max-w-3xl">
-        <DialogHeader>
-          <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
-            <DialogTitle className="text-lg font-bold tracking-tight text-slate-900">
-              {isEdit ? "Edit Penawaran Harga (SPH)" : "Buat Penawaran Harga (SPH)"}
-            </DialogTitle>
-            <span className="erp-num rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-700">
-              {isEdit
-                ? existingDetail?.quotationNo ?? "..."
-                : options?.nextQuotationNoPreview ?? "Auto-Number"}
-            </span>
-          </div>
-          <DialogDescription className="text-xs text-slate-500">
-            Data penerima dan produk otomatis di-snapshot agar arsip surat tetap konsisten
-            untuk keperluan audit.
-          </DialogDescription>
-        </DialogHeader>
+      <DialogContent
+        showCloseButton={false}
+        className="flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl 3xl:max-w-4xl"
+      >
+        <form
+          onSubmit={handleSubmit(onSubmit)}
+          className="flex min-h-0 flex-1 flex-col"
+          noValidate
+        >
+          <EnterpriseDialogHeader
+            icon={FileText}
+            tone={isEdit ? "blue" : "slate"}
+            title={isEdit ? "Edit Penawaran Harga (SPH)" : "Buat Penawaran Harga (SPH)"}
+            subtitle="Identitas customer dan produk di-snapshot otomatis agar arsip surat resmi tetap konsisten untuk audit."
+            badge={docNoBadge}
+            badgeTone="blue"
+          />
 
-        {errors.root && (
-          <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
-            {errors.root.message}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
-          {/* Informasi Utama Surat */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
-            <div className="space-y-1.5 sm:col-span-6">
-              <Label htmlFor="q-customer" className="text-xs font-semibold text-slate-700">
-                Customer Tujuan <span className="text-rose-500">*</span>
-              </Label>
-              <select
-                id="q-customer"
-                className="h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
-                {...register("customerId", {
-                  setValueAs: (v) => Number(v) || 0,
-                  onChange: (e) => handleCustomerChange(Number(e.target.value) || 0),
-                })}
-              >
-                <option value={0}>— Pilih Customer —</option>
-                {(options?.customers ?? []).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.code})
-                  </option>
-                ))}
-              </select>
-              {errors.customerId && (
-                <p className="text-xs text-rose-600">{errors.customerId.message}</p>
-              )}
-            </div>
-
-            <div className="space-y-1.5 sm:col-span-3">
-              <Label htmlFor="q-date" className="text-xs font-semibold text-slate-700">
-                Tanggal Surat <span className="text-rose-500">*</span>
-              </Label>
-              <Input
-                id="q-date"
-                type="date"
-                className="erp-num h-10 rounded-xl border-slate-300"
-                {...register("quotationDate")}
-              />
-              {errors.quotationDate && (
-                <p className="text-xs text-rose-600">{errors.quotationDate.message}</p>
-              )}
-            </div>
-
-            <div className="space-y-1.5 sm:col-span-3">
-              <Label htmlFor="q-valid" className="text-xs font-semibold text-slate-700">
-                Berlaku Sampai
-              </Label>
-              <Input
-                id="q-valid"
-                type="date"
-                className="erp-num h-10 rounded-xl border-slate-300"
-                {...register("validUntil")}
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
-            <div className="space-y-1.5 sm:col-span-6">
-              <Label htmlFor="q-subject" className="text-xs font-semibold text-slate-700">
-                Perihal Surat <span className="text-rose-500">*</span>
-              </Label>
-              <Input
-                id="q-subject"
-                className="h-10 rounded-xl border-slate-300"
-                {...register("subject")}
-              />
-              {errors.subject && (
-                <p className="text-xs text-rose-600">{errors.subject.message}</p>
-              )}
-            </div>
-
-            <div className="space-y-1.5 sm:col-span-6">
-              <Label htmlFor="q-region" className="text-xs font-semibold text-slate-700">
-                Area / Wilayah Pengiriman <span className="text-rose-500">*</span>
-              </Label>
-              <Input
-                id="q-region"
-                placeholder="wilayah Bangka / Pangkalpinang"
-                className="h-10 rounded-xl border-slate-300"
-                {...register("regionNote")}
-              />
-              {errors.regionNote && (
-                <p className="text-xs text-rose-600">{errors.regionNote.message}</p>
-              )}
-            </div>
-          </div>
-
-          {/* Daftar Item Harga BBM */}
-          <div className="space-y-3 rounded-2xl border border-slate-200/90 bg-slate-50/60 p-4">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                  Rincian Penawaran Produk BBM
-                </p>
-                <p className="text-[11px] text-slate-500">
-                  Harga otomatis terisi dari Master Produk &amp; bisa disesuaikan khusus
-                  untuk mitra ini
-                </p>
+          <EnterpriseDialogBody>
+            {errors.root && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
+                {errors.root.message}
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleAddLine}
-                className="h-8 gap-1 rounded-xl border-slate-300 bg-white text-xs font-semibold"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Tambah Item
-              </Button>
-            </div>
-
-            {errors.items?.root && (
-              <p className="text-xs font-medium text-rose-600">
-                {errors.items.root.message}
-              </p>
             )}
 
-            <div className="space-y-3">
-              {fields.map((field, index) => {
-                const currentTerm = watchedItems?.[index]?.paymentTerm ?? "COD";
-                return (
-                  <div
-                    key={field.id}
-                    className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs"
+            {/* Section 1: Tujuan & Masa Berlaku */}
+            <FormSection
+              step={1}
+              title="Tujuan Surat & Masa Berlaku"
+              description="Atur penerima penawaran, perihal resmi, dan masa berlaku harga"
+              actions={
+                <div className="flex flex-wrap items-center gap-1">
+                  {[
+                    { label: "+7 Hr", days: 7 },
+                    { label: "+14 Hr", days: 14 },
+                    { label: "+30 Hr", days: 30 },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => applyValidDays(preset.days)}
+                      className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[10.5px] font-semibold text-slate-600 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              }
+            >
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-12">
+                <FieldGroup
+                  htmlFor="q-customer"
+                  label="Customer Tujuan"
+                  required
+                  error={errors.customerId?.message}
+                  className="sm:col-span-6"
+                >
+                  <select
+                    id="q-customer"
+                    className={enterpriseSelectClass}
+                    {...register("customerId", {
+                      setValueAs: (v) => Number(v) || 0,
+                      onChange: (e) => handleCustomerChange(Number(e.target.value) || 0),
+                    })}
                   >
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                      <div className="space-y-1 sm:col-span-4">
-                        <Label className="text-[11px] font-semibold text-slate-600">
-                          Produk BBM
-                        </Label>
-                        <select
-                          className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-900 focus:border-slate-900 focus:outline-none"
-                          {...register(`items.${index}.productId`, {
-                            setValueAs: (v) => Number(v) || 0,
-                            onChange: (e) =>
-                              handleProductChange(index, Number(e.target.value) || 0),
-                          })}
+                    <option value={0}>— Pilih Customer —</option>
+                    {(options?.customers ?? []).map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.code})
+                      </option>
+                    ))}
+                  </select>
+                </FieldGroup>
+
+                <FieldGroup
+                  htmlFor="q-date"
+                  label="Tanggal Surat"
+                  required
+                  error={errors.quotationDate?.message}
+                  className="sm:col-span-3"
+                >
+                  <input
+                    id="q-date"
+                    type="date"
+                    className={`${enterpriseInputClass} erp-num`}
+                    {...register("quotationDate")}
+                  />
+                </FieldGroup>
+
+                <FieldGroup
+                  htmlFor="q-valid"
+                  label="Berlaku Sampai"
+                  className="sm:col-span-3"
+                >
+                  <input
+                    id="q-valid"
+                    type="date"
+                    className={`${enterpriseInputClass} erp-num`}
+                    {...register("validUntil")}
+                  />
+                </FieldGroup>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-12">
+                <FieldGroup
+                  htmlFor="q-subject"
+                  label="Perihal Surat"
+                  required
+                  error={errors.subject?.message}
+                  className="sm:col-span-6"
+                >
+                  <input
+                    id="q-subject"
+                    className={enterpriseInputClass}
+                    {...register("subject")}
+                  />
+                </FieldGroup>
+
+                <FieldGroup
+                  htmlFor="q-region"
+                  label="Area / Wilayah Pengiriman"
+                  required
+                  error={errors.regionNote?.message}
+                  className="sm:col-span-6"
+                >
+                  <input
+                    id="q-region"
+                    placeholder="wilayah Bangka / Pangkalpinang"
+                    className={enterpriseInputClass}
+                    {...register("regionNote")}
+                  />
+                </FieldGroup>
+              </div>
+            </FormSection>
+
+            {/* Section 2: Rincian Harga Produk BBM */}
+            <FormSection
+              step={2}
+              title="Rincian Penawaran Produk BBM"
+              description="Harga otomatis terisi dari Master Produk dan dapat disesuaikan khusus untuk mitra ini"
+              actions={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleAddLine}
+                  className="h-8 gap-1 rounded-xl border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Tambah Item
+                </Button>
+              }
+            >
+              {errors.items?.root && (
+                <p className="text-xs font-medium text-rose-600">
+                  {errors.items.root.message}
+                </p>
+              )}
+
+              <div className="space-y-3">
+                {fields.map((field, index) => {
+                  const row = watchedItems?.[index];
+                  const currentTerm = row?.paymentTerm ?? "COD";
+                  const isInclusive = Boolean(row?.isTaxInclusive);
+                  const price = Number(row?.pricePerLiter) || 0;
+                  const rate = Number(row?.ppnRate) || 0;
+                  const estDpp = isInclusive
+                    ? Math.round(price / (1 + rate / 100))
+                    : price;
+                  const estFinal = isInclusive
+                    ? price
+                    : Math.round(price * (1 + rate / 100));
+                  const rowErr = errors.items?.[index];
+
+                  return (
+                    <div
+                      key={field.id}
+                      className="rounded-xl border border-slate-200/90 bg-slate-50/55 p-3.5"
+                    >
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                        <FieldGroup
+                          label="Produk BBM"
+                          error={rowErr?.productId?.message}
+                          className="sm:col-span-5"
                         >
-                          {(options?.products ?? []).map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name} ({p.code})
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div className="space-y-1 sm:col-span-3">
-                        <Label className="text-[11px] font-semibold text-slate-600">
-                          Harga / Liter (Rp)
-                        </Label>
-                        <Input
-                          type="number"
-                          step="1"
-                          min={1}
-                          className="erp-num h-9 rounded-lg border-slate-300 text-xs"
-                          {...register(`items.${index}.pricePerLiter`, {
-                            setValueAs: (v) =>
-                              v === "" || Number.isNaN(Number(v)) ? 0 : Number(v),
-                          })}
-                        />
-                      </div>
-
-                      <div className="space-y-1 sm:col-span-2">
-                        <Label className="text-[11px] font-semibold text-slate-600">
-                          PPN (%)
-                        </Label>
-                        <Input
-                          type="number"
-                          step="0.5"
-                          min={0}
-                          max={100}
-                          className="erp-num h-9 rounded-lg border-slate-300 text-xs"
-                          {...register(`items.${index}.ppnRate`, {
-                            setValueAs: (v) =>
-                              v === "" || Number.isNaN(Number(v)) ? 0 : Number(v),
-                          })}
-                        />
-                      </div>
-
-                      <div className="space-y-1 sm:col-span-3">
-                        <Label className="text-[11px] font-semibold text-slate-600">
-                          Pembayaran
-                        </Label>
-                        <div className="flex items-center gap-1.5">
                           <select
-                            className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-900 focus:border-slate-900 focus:outline-none"
-                            {...register(`items.${index}.paymentTerm`)}
+                            className={`${enterpriseSelectClass} h-9 text-xs`}
+                            {...register(`items.${index}.productId`, {
+                              setValueAs: (v) => Number(v) || 0,
+                              onChange: (e) =>
+                                handleProductChange(index, Number(e.target.value) || 0),
+                            })}
                           >
-                            <option value="COD">COD</option>
-                            <option value="TEMPO">TEMPO</option>
+                            {(options?.products ?? []).map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name} ({p.code})
+                              </option>
+                            ))}
                           </select>
-                          {currentTerm === "TEMPO" && (
-                            <Input
+                        </FieldGroup>
+
+                        <FieldGroup
+                          label="Harga / Liter"
+                          error={rowErr?.pricePerLiter?.message}
+                          className="sm:col-span-4"
+                        >
+                          <InputWithAdornment prefix="Rp">
+                            <input
                               type="number"
+                              step="1"
                               min={1}
-                              max={365}
-                              placeholder="14"
-                              title="Hari Tempo"
-                              className="erp-num h-9 w-16 shrink-0 rounded-lg border-slate-300 px-2 text-xs"
-                              {...register(`items.${index}.tempoDays`, {
+                              className="erp-num h-full w-full bg-transparent px-2.5 text-xs font-bold text-slate-900 focus:outline-none"
+                              {...register(`items.${index}.pricePerLiter`, {
                                 setValueAs: (v) =>
-                                  v === "" || Number.isNaN(Number(v)) ? 14 : Number(v),
+                                  v === "" || Number.isNaN(Number(v)) ? 0 : Number(v),
                               })}
                             />
-                          )}
+                          </InputWithAdornment>
+                        </FieldGroup>
+
+                        <FieldGroup
+                          label="Tarif PPN"
+                          error={rowErr?.ppnRate?.message}
+                          className="sm:col-span-3"
+                        >
+                          <InputWithAdornment suffix="%">
+                            <input
+                              type="number"
+                              step="0.5"
+                              min={0}
+                              max={100}
+                              className="erp-num h-full w-full bg-transparent px-2.5 text-xs font-bold text-slate-900 focus:outline-none"
+                              {...register(`items.${index}.ppnRate`, {
+                                setValueAs: (v) =>
+                                  v === "" || Number.isNaN(Number(v)) ? 0 : Number(v),
+                              })}
+                            />
+                          </InputWithAdornment>
+                        </FieldGroup>
+                      </div>
+
+                      <div className="mt-3 grid grid-cols-1 items-end gap-3 sm:grid-cols-12">
+                        {/* Segmented COD / TEMPO + Hari */}
+                        <div className="space-y-1.5 sm:col-span-6">
+                          <span className="block text-[11px] font-semibold text-slate-600">
+                            Termin Pembayaran
+                          </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-xs font-bold">
+                              {(["COD", "TEMPO"] as const).map((term) => (
+                                <button
+                                  key={term}
+                                  type="button"
+                                  onClick={() => {
+                                    setValue(`items.${index}.paymentTerm`, term, {
+                                      shouldDirty: true,
+                                    });
+                                    if (term === "TEMPO" && (row?.tempoDays ?? 0) <= 0) {
+                                      setValue(`items.${index}.tempoDays`, 14, {
+                                        shouldDirty: true,
+                                      });
+                                    }
+                                    if (term === "COD") {
+                                      setValue(`items.${index}.tempoDays`, 0, {
+                                        shouldDirty: true,
+                                      });
+                                    }
+                                  }}
+                                  className={`rounded-lg px-3 py-1.5 text-[11px] transition ${
+                                    currentTerm === term
+                                      ? "bg-slate-900 text-white shadow-2xs"
+                                      : "text-slate-600 hover:text-slate-900"
+                                  }`}
+                                >
+                                  {term}
+                                </button>
+                              ))}
+                            </div>
+
+                            {currentTerm === "TEMPO" && (
+                              <div className="w-28">
+                                <InputWithAdornment suffix="Hr">
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={365}
+                                    placeholder="14"
+                                    aria-label="Hari Tempo"
+                                    className="erp-num h-full w-full bg-transparent px-2 text-xs font-bold text-slate-900 focus:outline-none"
+                                    {...register(`items.${index}.tempoDays`, {
+                                      setValueAs: (v) =>
+                                        v === "" || Number.isNaN(Number(v))
+                                          ? 14
+                                          : Number(v),
+                                    })}
+                                  />
+                                </InputWithAdornment>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Switch Tax Inclusive */}
+                        <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 sm:col-span-6">
+                          <div className="min-w-0">
+                            <p className="text-[11px] font-bold text-slate-800">
+                              Harga Termasuk PPN
+                            </p>
+                            <p className="text-[10px] text-slate-500">
+                              {isInclusive
+                                ? "Mode Inclusive (sudah PPN)"
+                                : "Mode Exclusive (belum PPN)"}
+                            </p>
+                          </div>
+                          <ToggleSwitch
+                            checked={isInclusive}
+                            tone="blue"
+                            ariaLabel="Harga termasuk PPN"
+                            onChange={(next) =>
+                              setValue(`items.${index}.isTaxInclusive`, next, {
+                                shouldDirty: true,
+                              })
+                            }
+                          />
                         </div>
                       </div>
+
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-2 text-[11px]">
+                        <span className="erp-num text-slate-500">
+                          Est. DPP:{" "}
+                          <strong className="text-slate-800">
+                            {formatRupiah(estDpp)}/L
+                          </strong>{" "}
+                          &middot; Final Incl. PPN:{" "}
+                          <strong className="text-blue-700">
+                            {formatRupiah(estFinal)}/L
+                          </strong>
+                        </span>
+
+                        {fields.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => remove(index)}
+                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-rose-600 transition hover:bg-rose-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Hapus
+                          </button>
+                        )}
+                      </div>
                     </div>
-
-                    <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2">
-                      <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] font-medium text-slate-600">
-                        <input
-                          type="checkbox"
-                          className="h-3.5 w-3.5 rounded border-slate-300 accent-slate-900"
-                          {...register(`items.${index}.isTaxInclusive`)}
-                        />
-                        <span>Harga sudah termasuk PPN (Inclusive)</span>
-                      </label>
-
-                      {fields.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => remove(index)}
-                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-rose-600 transition hover:bg-rose-50"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                          Hapus
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Syarat & Ketentuan Pengiriman */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="q-minorder" className="text-xs font-semibold text-slate-700">
-                Minimal Pemesanan (Liter)
-              </Label>
-              <Input
-                id="q-minorder"
-                type="number"
-                step="500"
-                min={100}
-                className="erp-num h-10 rounded-xl border-slate-300"
-                {...register("minOrderLiter", {
-                  setValueAs: (v) =>
-                    v === "" || Number.isNaN(Number(v)) ? 5000 : Number(v),
+                  );
                 })}
-              />
-            </div>
+              </div>
+            </FormSection>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="q-leadtime" className="text-xs font-semibold text-slate-700">
-                Lead Time Pengiriman Setelah PO (Hari)
-              </Label>
-              <Input
-                id="q-leadtime"
-                type="number"
-                min={0}
-                max={60}
-                className="erp-num h-10 rounded-xl border-slate-300"
-                {...register("leadTimeDays", {
-                  setValueAs: (v) =>
-                    v === "" || Number.isNaN(Number(v)) ? 2 : Number(v),
-                })}
-              />
-            </div>
-          </div>
+            {/* Section 3: Syarat & Ketentuan */}
+            <FormSection
+              step={3}
+              title="Syarat & Ketentuan Pengiriman"
+              description="Ditampilkan otomatis pada daftar syarat & ketentuan di surat penawaran A4"
+            >
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                <FieldGroup
+                  htmlFor="q-minorder"
+                  label="Minimal Pemesanan"
+                  error={errors.minOrderLiter?.message}
+                >
+                  <InputWithAdornment suffix="Liter">
+                    <input
+                      id="q-minorder"
+                      type="number"
+                      step="500"
+                      min={100}
+                      className="erp-num h-full w-full bg-transparent px-3 text-sm font-bold text-slate-900 focus:outline-none"
+                      {...register("minOrderLiter", {
+                        setValueAs: (v) =>
+                          v === "" || Number.isNaN(Number(v)) ? 5000 : Number(v),
+                      })}
+                    />
+                  </InputWithAdornment>
+                </FieldGroup>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="q-notes" className="text-xs font-semibold text-slate-700">
-              Catatan Tambahan (Opsional, tampil di surat A4)
-            </Label>
-            <textarea
-              id="q-notes"
-              rows={2}
-              placeholder="Misal: Harga sewaktu-waktu dapat berubah mengikuti kebijakan Pertamina."
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
-              {...register("termsNotes")}
-            />
-          </div>
+                <FieldGroup
+                  htmlFor="q-leadtime"
+                  label="Lead Time Setelah PO Diterima"
+                  error={errors.leadTimeDays?.message}
+                >
+                  <InputWithAdornment suffix="Hari Kerja">
+                    <input
+                      id="q-leadtime"
+                      type="number"
+                      min={0}
+                      max={60}
+                      className="erp-num h-full w-full bg-transparent px-3 text-sm font-bold text-slate-900 focus:outline-none"
+                      {...register("leadTimeDays", {
+                        setValueAs: (v) =>
+                          v === "" || Number.isNaN(Number(v)) ? 2 : Number(v),
+                      })}
+                    />
+                  </InputWithAdornment>
+                </FieldGroup>
+              </div>
 
-          <DialogFooter className="gap-2 pt-2">
+              <FieldGroup
+                htmlFor="q-notes"
+                label="Catatan Tambahan (Opsional)"
+                hint="Tampil di poin terakhir Syarat & Ketentuan cetakan A4"
+              >
+                <textarea
+                  id="q-notes"
+                  rows={2}
+                  placeholder="Misal: Harga sewaktu-waktu dapat berubah mengikuti kebijakan Pertamina."
+                  className={enterpriseTextareaClass}
+                  {...register("termsNotes")}
+                />
+              </FieldGroup>
+            </FormSection>
+          </EnterpriseDialogBody>
+
+          <EnterpriseDialogFooter
+            leftSlot={
+              <span className="erp-num">
+                <strong className="text-slate-800">{fields.length}</strong> item produk
+                BBM ditawarkan
+              </span>
+            }
+          >
             <Button
               type="button"
               variant="outline"
               onClick={() => onOpenChange(false)}
-              className="rounded-xl border-slate-300"
+              className="h-10 w-full rounded-xl border-slate-300 px-4 text-xs font-semibold sm:h-9 sm:w-auto"
             >
               Batal
             </Button>
             <Button
               type="submit"
               disabled={isSubmitting}
-              className="rounded-xl bg-slate-900 text-white hover:bg-slate-800"
+              className="h-10 w-full rounded-xl bg-slate-900 px-5 text-xs font-semibold text-white hover:bg-slate-800 sm:h-9 sm:w-auto"
             >
               {isSubmitting
                 ? "Menyimpan..."
@@ -573,7 +708,7 @@ export function QuotationFormDialog({
                   ? "Simpan Perubahan"
                   : "Terbitkan Penawaran"}
             </Button>
-          </DialogFooter>
+          </EnterpriseDialogFooter>
         </form>
       </DialogContent>
     </Dialog>

@@ -170,18 +170,18 @@ const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
-const BREADCRUMB_MAP: Record<string, string> = {
-  "/dashboard": "Executive Dashboard",
-  "/customers": "Master Data / Customer",
-  "/products": "Master Data / Produk & Harga BBM",
-  "/fleet": "Master Data / Armada & Supir",
-  "/bank-accounts": "Master Data / Rekening Bank",
-  "/quotations": "Operasional / Penawaran Harga",
-  "/delivery-orders": "Operasional / Delivery Order",
-  "/invoices": "Operasional / Invoice & Piutang",
-  "/reports": "Operasional / Laporan & Export",
-  "/settings": "Administrasi / Profil Perusahaan",
-  "/users": "Administrasi / Manajemen User & RBAC",
+const BREADCRUMB_MAP: Record<string, string[]> = {
+  "/dashboard": ["Executive Dashboard"],
+  "/customers": ["Master Data", "Customer"],
+  "/products": ["Master Data", "Produk & Harga BBM"],
+  "/fleet": ["Master Data", "Armada & Supir"],
+  "/bank-accounts": ["Master Data", "Rekening Bank"],
+  "/quotations": ["Operasional", "Penawaran Harga"],
+  "/delivery-orders": ["Operasional", "Delivery Order"],
+  "/invoices": ["Operasional", "Invoice & Piutang"],
+  "/reports": ["Operasional", "Laporan & Export"],
+  "/settings": ["Administrasi", "Profil Perusahaan"],
+  "/users": ["Administrasi", "Manajemen User & RBAC"],
 };
 
 function SidebarContent({
@@ -203,7 +203,7 @@ function SidebarContent({
     <div className="flex h-full flex-col bg-white text-slate-700">
       {/* Brand Header */}
       <div
-        className={`flex h-16 items-center border-b border-slate-200/80 ${
+        className={`flex h-16 shrink-0 items-center border-b border-slate-200/80 ${
           collapsed ? "justify-center px-2" : "px-4"
         }`}
       >
@@ -233,7 +233,10 @@ function SidebarContent({
       </div>
 
       {/* Navigasi Berbasis Permission RBAC */}
-      <nav className="erp-scroll flex-1 space-y-5 overflow-y-auto px-3 py-4">
+      <nav
+        aria-label="Navigasi Utama ERP"
+        className="erp-scroll flex-1 space-y-5 overflow-y-auto px-3 py-4"
+      >
         {NAV_GROUPS.map((group) => {
           const visible = group.items.filter((item) =>
             hasAnyPermission(user, item.permissions)
@@ -243,7 +246,7 @@ function SidebarContent({
           return (
             <div key={group.label}>
               {!collapsed ? (
-                <p className="mb-1.5 px-2.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+                <p className="mb-1.5 px-2.5 text-[10px] font-bold uppercase tracking-[0.13em] text-slate-400">
                   {group.label}
                 </p>
               ) : (
@@ -257,15 +260,15 @@ function SidebarContent({
                     item.ready &&
                     (pathname === item.href || pathname.startsWith(`${item.href}/`));
 
-                  const activeLinkClasses = `group flex min-h-10 items-center gap-3 rounded-xl px-2.5 py-2 text-[13px] font-medium transition 3xl:text-sm ${
+                  const activeLinkClasses = `group relative flex min-h-10 items-center gap-3 rounded-xl px-2.5 py-2 text-[13px] font-medium transition 3xl:text-sm ${
                     collapsed ? "justify-center" : ""
                   } ${
                     isActive
-                      ? "bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-200/70"
+                      ? "bg-blue-50/90 font-semibold text-blue-700 shadow-[inset_0_0_0_1px_rgba(191,219,254,0.85)]"
                       : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900"
                   }`;
 
-                  const activeIconClasses = `h-[18px] w-[18px] shrink-0 ${
+                  const activeIconClasses = `h-[18px] w-[18px] shrink-0 transition-colors ${
                     isActive
                       ? "text-blue-600"
                       : "text-slate-400 group-hover:text-slate-700"
@@ -282,10 +285,17 @@ function SidebarContent({
                                   href={item.href}
                                   onClick={onNavigate}
                                   aria-label={item.label}
+                                  aria-current={isActive ? "page" : undefined}
                                   className={activeLinkClasses}
                                 />
                               }
                             >
+                              {isActive && (
+                                <span
+                                  aria-hidden="true"
+                                  className="absolute top-2 bottom-2 left-0 w-1 rounded-r-full bg-blue-600"
+                                />
+                              )}
                               <Icon className={activeIconClasses} />
                             </TooltipTrigger>
                           ) : (
@@ -313,8 +323,15 @@ function SidebarContent({
                         <Link
                           href={item.href}
                           onClick={onNavigate}
+                          aria-current={isActive ? "page" : undefined}
                           className={activeLinkClasses}
                         >
+                          {isActive && (
+                            <span
+                              aria-hidden="true"
+                              className="absolute top-2 bottom-2 left-0 w-1 rounded-r-full bg-blue-600"
+                            />
+                          )}
                           <Icon className={activeIconClasses} />
                           <span className="truncate">{item.label}</span>
                         </Link>
@@ -337,10 +354,10 @@ function SidebarContent({
       </nav>
 
       {/* Footer Info & Profil User */}
-      <div className="space-y-2.5 border-t border-slate-200/80 p-3">
+      <div className="shrink-0 space-y-2.5 border-t border-slate-200/80 p-3">
         {!collapsed && (
           <div className="flex items-center gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/80 px-3 py-2">
-            <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
+            <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500 ring-4 ring-emerald-500/15" />
             <div className="min-w-0 leading-tight">
               <p className="truncate text-[11px] font-semibold text-slate-700">
                 {branding?.city ?? "Pangkalpinang"}
@@ -353,18 +370,20 @@ function SidebarContent({
         )}
 
         <div
-          className={`flex items-center rounded-xl border border-slate-200/80 bg-white p-2 ${
+          className={`flex items-center rounded-xl border border-slate-200/80 bg-white p-2 shadow-2xs ${
             collapsed ? "flex-col gap-2" : "gap-2.5"
           }`}
         >
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-xs font-bold text-blue-700 ring-1 ring-blue-200/70">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-xs font-bold text-white">
             {getCompanyInitials(user.name)}
           </div>
 
           {!collapsed && (
             <div className="min-w-0 flex-1 leading-tight">
-              <p className="truncate text-xs font-semibold text-slate-900">{user.name}</p>
-              <p className="truncate text-[10px] font-medium uppercase tracking-wider text-slate-500">
+              <p className="truncate text-xs font-semibold text-slate-900">
+                {user.name}
+              </p>
+              <p className="truncate text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                 {user.role}
               </p>
             </div>
@@ -451,31 +470,46 @@ export function ErpShell({ children }: { children: ReactNode }) {
     );
   }
 
-  const currentBreadcrumb =
+  const breadcrumbSegments =
     BREADCRUMB_MAP[pathname] ??
-    Object.entries(BREADCRUMB_MAP).find(([prefix]) => pathname.startsWith(prefix))?.[1] ??
-    "Executive Dashboard";
+    Object.entries(BREADCRUMB_MAP).find(([prefix]) =>
+      pathname.startsWith(prefix)
+    )?.[1] ?? ["Executive Dashboard"];
 
-  const quickActions = [
-    {
-      label: "Customer Baru",
-      href: "/customers",
-      allowed: hasPermission(user, "master.customers.manage"),
-    },
+  const quickActions: Array<{
+    label: string;
+    description: string;
+    href: string;
+    icon: LucideIcon;
+    allowed: boolean;
+  }> = [
     {
       label: "Penawaran Harga (SPH)",
+      description: "Buat surat penawaran BBM baru",
       href: "/quotations",
+      icon: FileText,
       allowed: hasPermission(user, "quotations.manage"),
     },
     {
       label: "Delivery Order (DO)",
+      description: "Terbitkan surat jalan armada",
       href: "/delivery-orders",
+      icon: Truck,
       allowed: hasPermission(user, "delivery_orders.manage"),
     },
     {
       label: "Invoice Tagihan",
+      description: "Buat faktur PPN & piutang",
       href: "/invoices",
+      icon: Receipt,
       allowed: hasPermission(user, "billing.invoices.manage"),
+    },
+    {
+      label: "Customer Baru",
+      description: "Tambah mitra pembeli BBM",
+      href: "/customers",
+      icon: Building2,
+      allowed: hasPermission(user, "master.customers.manage"),
     },
   ].filter((a) => a.allowed);
 
@@ -500,7 +534,7 @@ export function ErpShell({ children }: { children: ReactNode }) {
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Clean Sticky Topbar */}
         <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur-md sm:px-6 3xl:px-8">
-          <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex min-w-0 items-center gap-2">
             {/* Tombol Drawer untuk Ponsel & Tablet */}
             <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
               <SheetTrigger
@@ -510,7 +544,7 @@ export function ErpShell({ children }: { children: ReactNode }) {
               >
                 <Menu className="h-5 w-5" />
               </SheetTrigger>
-              <SheetContent side="left" className="w-[272px] p-0">
+              <SheetContent side="left" className="w-[280px] max-w-[85vw] p-0">
                 <SheetTitle className="sr-only">Menu Navigasi Tripatra ERP</SheetTitle>
                 <SheetDescription className="sr-only">
                   Navigasi utama modul operasional dan master data ERP.
@@ -540,22 +574,45 @@ export function ErpShell({ children }: { children: ReactNode }) {
               )}
             </Button>
 
-            {/* Breadcrumb */}
-            <nav className="flex min-w-0 items-center gap-1.5 text-xs sm:text-[13px] 3xl:text-sm">
-              <span className="hidden font-medium text-slate-400 sm:inline">
+            {/* Breadcrumb Terstruktur */}
+            <nav
+              aria-label="Breadcrumb"
+              className="flex min-w-0 items-center gap-1.5 text-xs sm:text-[13px] 3xl:text-sm"
+            >
+              <Link
+                href="/dashboard"
+                className="hidden shrink-0 font-medium text-slate-400 transition hover:text-slate-700 sm:inline"
+              >
                 Tripatra ERP
-              </span>
-              <ChevronRight className="hidden h-3.5 w-3.5 text-slate-300 sm:inline" />
-              <span className="truncate font-semibold text-slate-800">
-                {currentBreadcrumb}
-              </span>
+              </Link>
+              {breadcrumbSegments.map((seg, idx) => {
+                const isLast = idx === breadcrumbSegments.length - 1;
+                return (
+                  <span key={seg} className="flex min-w-0 items-center gap-1.5">
+                    <ChevronRight
+                      className={`h-3.5 w-3.5 shrink-0 text-slate-300 ${
+                        idx === 0 ? "hidden sm:inline" : ""
+                      }`}
+                    />
+                    <span
+                      className={`truncate ${
+                        isLast
+                          ? "font-semibold text-slate-900"
+                          : "hidden font-medium text-slate-500 md:inline"
+                      }`}
+                    >
+                      {seg}
+                    </span>
+                  </span>
+                );
+              })}
             </nav>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-2.5">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
             <span
               suppressHydrationWarning
-              className="hidden items-center gap-1.5 rounded-xl border border-slate-200/90 bg-slate-50/70 px-3 py-1.5 text-xs font-medium text-slate-600 md:inline-flex 3xl:text-sm"
+              className="hidden items-center gap-1.5 rounded-xl border border-slate-200/90 bg-slate-50/75 px-3 py-1.5 text-xs font-medium text-slate-600 md:inline-flex 3xl:text-sm"
             >
               <Calendar className="h-3.5 w-3.5 text-slate-400" />
               {formatTodayId()}
@@ -565,24 +622,38 @@ export function ErpShell({ children }: { children: ReactNode }) {
               <DropdownMenu>
                 <DropdownMenuTrigger
                   type="button"
-                  className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-xs font-semibold text-white shadow-xs transition hover:bg-slate-800 3xl:h-10 3xl:px-4 3xl:text-sm"
+                  className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 text-xs font-semibold text-white shadow-xs transition hover:bg-slate-800 sm:px-3.5 3xl:h-10 3xl:px-4 3xl:text-sm"
                 >
                   <Plus className="h-4 w-4" />
                   <span className="hidden sm:inline">Buat Baru</span>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56 rounded-xl">
-                  <p className="px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                <DropdownMenuContent align="end" className="w-64 rounded-2xl p-1.5">
+                  <p className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                     Aksi Cepat
                   </p>
                   <DropdownMenuSeparator />
-                  {quickActions.map((action) => (
-                    <DropdownMenuItem
-                      key={action.href}
-                      onClick={() => router.push(action.href)}
-                    >
-                      {action.label}
-                    </DropdownMenuItem>
-                  ))}
+                  {quickActions.map((action) => {
+                    const ActionIcon = action.icon;
+                    return (
+                      <DropdownMenuItem
+                        key={action.href}
+                        onClick={() => router.push(action.href)}
+                        className="flex cursor-pointer items-start gap-2.5 rounded-xl px-2.5 py-2"
+                      >
+                        <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
+                          <ActionIcon className="h-3.5 w-3.5" />
+                        </div>
+                        <div className="min-w-0 leading-tight">
+                          <p className="text-xs font-semibold text-slate-900">
+                            {action.label}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-slate-500">
+                            {action.description}
+                          </p>
+                        </div>
+                      </DropdownMenuItem>
+                    );
+                  })}
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
